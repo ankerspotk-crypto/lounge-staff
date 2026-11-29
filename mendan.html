@@ -271,13 +271,21 @@ body{
         <input class="tin" id="f_okuriNote" placeholder="例：地下鉄◯◯駅のあたり" style="margin-top:12px">
       </div>
     </div>
-    <!-- 2026-11-30 ボス「終電を考慮すると店を何時に出ないといけないのか」：全員に聞く。選ぶだけ（終電で帰る→時刻／終電は使わない／分からない） -->
-    <div class="q"><div class="ql">終電で帰る場合、お店を何時に出れば間に合いますか？<span class="hint">だいたいで大丈夫です。送りや車で帰る方は「終電は使わない」を選んでください</span></div>
+    <!-- 2026-11-30 ボス「終電を考慮すると店を何時に出ないといけないのか」：全員に聞く。選ぶだけ（終電で帰る→時刻／終電は使わない／分からない）
+         2026-11-30 2時 ボス「必ず入力をさせる」＝どれかを選ばないと次へ進めない・終電で帰るなら時刻も必須（validate の okuri） -->
+    <div class="q"><div class="ql">終電で帰る場合、お店を何時に出れば間に合いますか？<span class="req">必須</span><span class="hint">だいたいで大丈夫です。送りや車で帰る方は「終電は使わない」を選んでください</span></div>
       <div class="opts" data-k="lastTrainWay"><button data-v="終電で帰る">終電で帰る</button><button data-v="終電は使わない">終電は使わない</button><button data-v="分からない">分からない</button></div>
       <div class="bdrow pu" id="lastTrainRow">
-        <select class="tin tsel" id="f_ltt"></select>
+        <select class="tin tsel" id="f_ltt" onchange="clearErr('e_ltt')"></select>
         <span class="sep">までにお店を出る</span>
       </div>
+      <div class="err" id="e_lt">どれか1つを選んでください</div>
+      <div class="err" id="e_ltt">お店を出る時刻を選んでください</div>
+    </div>
+    <!-- 2026-11-30 2時 ボス「送りがあれば閉店まで残れるかも聞く」：全員・必須（文字はサーバ mendanOkuriStay_ の許可リストと同じ） -->
+    <div class="q"><div class="ql">送りがあれば、閉店まで残れますか？<span class="req">必須</span></div>
+      <div class="opts" data-k="okuriStay"><button data-v="残れる">残れる</button><button data-v="残れない">残れない</button><button data-v="分からない">分からない</button></div>
+      <div class="err" id="e_stay">どれか1つを選んでください</div>
     </div>
   </section>
 
@@ -484,6 +492,7 @@ var STATE = {
   exp:'', prevSales:0, prevWage:0, holdCust:0, expCust:0, expSales:0, hostExp:'', fuzokuExp:'', other:'', otherNote:'',
   prevNow:'', prevUntil:'', salesCarry:'',   // 2026-11-30：前のお店をいつまで（送るのは prevUntil の文字）・売上の引き継ぎ
   lastTrainWay:'', lastTrain:'',             // 2026-11-30：終電に間に合うには何時に店を出るか（送るのは lastTrain の文字）
+  okuriStay:'',                              // 2026-11-30 2時：送りがあれば閉店まで残れるか（残れる／残れない／分からない）
   kids:'', married:'', partner:'', partnerKnows:'', partnerOk:'',
   idPhoto:'', idPhotoBack:'', facePhoto:''
 };
@@ -542,6 +551,8 @@ function onSelect(k,v){
   if(k==='exp')       document.getElementById('cond_exp').classList.toggle('on', v!=='なし');
   if(k==='prevNow')   document.getElementById('prevUntilRow').classList.toggle('on', v==='辞めた');
   if(k==='lastTrainWay') document.getElementById('lastTrainRow').classList.toggle('on', v==='終電で帰る');
+  if(k==='lastTrainWay'){ clearErr('e_lt'); if(v!=='終電で帰る') clearErr('e_ltt'); }
+  if(k==='okuriStay')    clearErr('e_stay');
   if(k==='other')     document.getElementById('cond_other').classList.toggle('on', v==='あり');
   if(k==='married' || k==='partner') document.getElementById('cond_partner').classList.toggle('on', STATE.married==='既婚' || STATE.partner==='いる');
 }
@@ -659,6 +670,15 @@ function validate(i){
       document.getElementById('f_tel').focus();
       return false;
     }
+  }
+  if(k==='okuri'){
+    /* 2026-11-30 2時 ボス「必ず入力をさせる」：終電（終電で帰るなら時刻も）と「送りで閉店まで」。足りない所を全部朱で出し、最初の所へ寄せる */
+    var bad = [];
+    if(!STATE.lastTrainWay) bad.push('e_lt');
+    else if(STATE.lastTrainWay==='終電で帰る' && LT_TIMES.indexOf(document.getElementById('f_ltt').value) < 0){ bad.push('e_ltt'); document.getElementById('f_ltt').classList.add('bad'); }
+    if(!STATE.okuriStay) bad.push('e_stay');
+    bad.forEach(function(id){ document.getElementById(id).classList.add('on'); });
+    if(bad.length){ var el = document.getElementById(bad[0]); if(el.scrollIntoView) el.scrollIntoView({block:'center'}); return false; }
   }
   return true;
 }
