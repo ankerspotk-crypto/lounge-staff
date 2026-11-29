@@ -271,6 +271,14 @@ body{
         <input class="tin" id="f_okuriNote" placeholder="例：地下鉄◯◯駅のあたり" style="margin-top:12px">
       </div>
     </div>
+    <!-- 2026-11-30 ボス「終電を考慮すると店を何時に出ないといけないのか」：全員に聞く。選ぶだけ（終電で帰る→時刻／終電は使わない／分からない） -->
+    <div class="q"><div class="ql">終電で帰る場合、お店を何時に出れば間に合いますか？<span class="hint">だいたいで大丈夫です。送りや車で帰る方は「終電は使わない」を選んでください</span></div>
+      <div class="opts" data-k="lastTrainWay"><button data-v="終電で帰る">終電で帰る</button><button data-v="終電は使わない">終電は使わない</button><button data-v="分からない">分からない</button></div>
+      <div class="bdrow pu" id="lastTrainRow">
+        <select class="tin tsel" id="f_ltt"></select>
+        <span class="sep">までにお店を出る</span>
+      </div>
+    </div>
   </section>
 
   <!-- 4. お酒・接客 -->
@@ -475,6 +483,7 @@ var STATE = {
   drink:'', weakDrinks:[], dohan:'', customers:'',
   exp:'', prevSales:0, prevWage:0, holdCust:0, expCust:0, expSales:0, hostExp:'', fuzokuExp:'', other:'', otherNote:'',
   prevNow:'', prevUntil:'', salesCarry:'',   // 2026-11-30：前のお店をいつまで（送るのは prevUntil の文字）・売上の引き継ぎ
+  lastTrainWay:'', lastTrain:'',             // 2026-11-30：終電に間に合うには何時に店を出るか（送るのは lastTrain の文字）
   kids:'', married:'', partner:'', partnerKnows:'', partnerOk:'',
   idPhoto:'', idPhotoBack:'', facePhoto:''
 };
@@ -532,6 +541,7 @@ function onSelect(k,v){
   if(k==='needOkuri') document.getElementById('cond_okuri').classList.toggle('on', v==='はい');
   if(k==='exp')       document.getElementById('cond_exp').classList.toggle('on', v!=='なし');
   if(k==='prevNow')   document.getElementById('prevUntilRow').classList.toggle('on', v==='辞めた');
+  if(k==='lastTrainWay') document.getElementById('lastTrainRow').classList.toggle('on', v==='終電で帰る');
   if(k==='other')     document.getElementById('cond_other').classList.toggle('on', v==='あり');
   if(k==='married' || k==='partner') document.getElementById('cond_partner').classList.toggle('on', STATE.married==='既婚' || STATE.partner==='いる');
 }
@@ -610,6 +620,21 @@ function onPrevUntil(){
   if(em.options.length - 1 !== last) bdFill_(em, 1, last, '月');
 }
 
+/* ---------- 終電に間に合うには何時に店を出るか（2026-11-30 ボス） ----------
+   22:30〜1:00 の15分ごと（0時台は「0:15」）。送る文字は lastTrainOf だけが作る＝時刻に「まで」を付ける
+   （素の「23:45」はシートが時刻の値に変えてしまう＝文字のまま残す。サーバ mendanLastTrain_ が同じ形だけを受け取る） */
+var LT_TIMES = ['22:30','22:45','23:00','23:15','23:30','23:45','0:00','0:15','0:30','0:45','1:00'];
+function lastTrainOf(way, t){
+  if(way==='終電は使わない' || way==='分からない') return way;
+  if(way!=='終電で帰る') return '';
+  return (LT_TIMES.indexOf(t) >= 0) ? (t + 'まで') : '終電で帰る（時刻は未入力）';
+}
+function initLastTrain(){
+  var h = '<option value="">時刻</option>';
+  for(var i=0; i<LT_TIMES.length; i++) h += '<option value="'+LT_TIMES[i]+'">'+LT_TIMES[i]+'</option>';
+  document.getElementById('f_ltt').innerHTML = h;
+}
+
 /* ---------- バリデーション ---------- */
 function clearErr(id){ document.getElementById(id).classList.remove('on'); var f=document.getElementById(id.replace('e_','f_')); if(f)f.classList.remove('bad'); }
 function validate(i){
@@ -641,9 +666,14 @@ function collect(i){
   var k = steps[i].dataset.k, g = function(id){ return (document.getElementById(id)||{}).value; };
   if(k==='basic'){ STATE.name=g('f_name').trim(); STATE.kana=g('f_kana').trim(); STATE.addr=g('f_addr').trim(); STATE.tel=g('f_tel').replace(/[^0-9]/g,''); } /* birth/ageはonBirth()が確定済み */
   if(k==='shift'){ STATE.timeFrom=g('f_from'); STATE.timeTo=g('f_to'); }
-  if(k==='okuri'){ STATE.okuriNote=(g('f_okuriNote')||'').trim(); }
+  if(k==='okuri'){ STATE.okuriNote=(g('f_okuriNote')||'').trim();
+    STATE.lastTrain=lastTrainOf(STATE.lastTrainWay, g('f_ltt')); }
   if(k==='exp'){ STATE.prevSales=(parseFloat(g('f_prevSales'))||0)*10000; STATE.prevWage=parseFloat(g('f_prevWage'))||0; STATE.holdCust=parseFloat(g('f_holdCust'))||0; STATE.expCust=parseFloat(g('f_expCust'))||0; STATE.expSales=(parseFloat(g('f_expSales'))||0)*10000; STATE.otherNote=(g('f_otherNote')||'').trim();
-    STATE.prevUntil=prevUntilOf(STATE.prevNow, g('f_puy'), g('f_pum'), new Date()); }
+    /* 2026-11-30 qa ①：「はじめて」に戻したら前店いつまで・売上の引き継ぎは送らない（枠は隠れても選んだ印は残る＝送る値は今の画面から作り直す） */
+    var hasExp = (STATE.exp==='あり' || STATE.exp==='少し');
+    STATE.prevUntil = hasExp ? prevUntilOf(STATE.prevNow, g('f_puy'), g('f_pum'), new Date()) : '';
+    var sc = document.querySelector('.opts[data-k="salesCarry"] button.on');
+    STATE.salesCarry = (hasExp && sc) ? sc.dataset.v : ''; }
 }
 
 /* ---------- 写真（既存 canvas 縮小を流用：長辺1000px・JPEG0.75） ---------- */
@@ -748,10 +778,11 @@ function backToGunshi(){
 }
 
 /* node からの検証用（純ロジックのみ） */
-if (typeof module !== 'undefined' && module.exports){ module.exports = { simulate:simulate, calcOne:calcOne, backRatePct:backRatePct, prevUntilOf:prevUntilOf }; }
+if (typeof module !== 'undefined' && module.exports){ module.exports = { simulate:simulate, calcOne:calcOne, backRatePct:backRatePct, prevUntilOf:prevUntilOf, lastTrainOf:lastTrainOf, LT_TIMES:LT_TIMES }; }
 
 initBirth();
 initPrevUntil();
+initLastTrain();
 go(0);
 </script>
 </body>
