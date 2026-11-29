@@ -62,6 +62,9 @@ body{
 .bdrow{display:flex;gap:8px;align-items:center}
 .bdrow .tsel{flex:1;min-width:0}
 .bdrow .tsel.y{flex:1.45}
+.bdrow.pu{display:none;margin-top:10px}   /* 前のお店をいつまで（「もう辞めた」のときだけ出す） */
+.bdrow.pu.on{display:flex}
+.bdrow.pu .sep{color:var(--muted);flex:none}
 .err{color:var(--shu-lt);font-size:12px;margin-top:7px;display:none}
 .err.on{display:block}
 .age{margin-top:10px;font-size:13px;color:var(--muted)}
@@ -298,6 +301,15 @@ body{
       <div class="opts" data-k="exp"><button data-v="なし">はじめて</button><button data-v="少し">少し</button><button data-v="あり">経験あり</button></div>
     </div>
     <div class="cond" id="cond_exp">
+      <!-- 2026-11-30 ボス「前回のお店にいつまで働いていたか」：今も／辞めた → 辞めたなら年・月を選ぶ（手で打たない・まだ来ていない月は出さない） -->
+      <div class="q subq"><div class="ql">前のお店では、いつまで働いていましたか？<span class="hint">だいたいで大丈夫です</span></div>
+        <div class="opts" data-k="prevNow"><button data-v="今も">今も働いている</button><button data-v="辞めた">もう辞めた</button></div>
+        <div class="bdrow pu" id="prevUntilRow">
+          <select class="tin tsel y" id="f_puy" onchange="onPrevUntil()"></select>
+          <select class="tin tsel" id="f_pum" onchange="onPrevUntil()"></select>
+          <span class="sep">まで</span>
+        </div>
+      </div>
       <div class="q subq"><div class="ql">前のお店の売上<span class="hint">担当売上・月あたり</span></div>
         <div class="row2"><input class="tin" id="f_prevSales" inputmode="numeric" placeholder="80"><span class="sep">万円 / 月</span></div>
       </div>
@@ -312,6 +324,10 @@ body{
       </div>
       <div class="q subq"><div class="ql">見込める売上<span class="hint">月あたりの目安</span></div>
         <div class="row2"><input class="tin" id="f_expSales" inputmode="numeric" placeholder="50"><span class="sep">万円 / 月</span></div>
+      </div>
+      <!-- 2026-11-30 ボス「売上はこの店でも引き継げそうか」：1つ選ぶ（文字はサーバ mendanSalesCarry_ の許可リストと同じ） -->
+      <div class="q subq"><div class="ql">前のお店の売上は、いえやすでも引き継げそうですか？</div>
+        <div class="opts" data-k="salesCarry"><button data-v="ほぼ引き継げる">ほぼ引き継げる</button><button data-v="半分くらい">半分くらい</button><button data-v="少しなら">少しなら</button><button data-v="難しい">難しい</button><button data-v="分からない">分からない</button></div>
       </div>
       <div class="q subq"><div class="ql">ホストのご経験</div>
         <div class="opts" data-k="hostExp"><button data-v="無">ない</button><button data-v="有">ある</button></div>
@@ -458,6 +474,7 @@ var STATE = {
   needOkuri:'', okuriArea:[], okuriNote:'',
   drink:'', weakDrinks:[], dohan:'', customers:'',
   exp:'', prevSales:0, prevWage:0, holdCust:0, expCust:0, expSales:0, hostExp:'', fuzokuExp:'', other:'', otherNote:'',
+  prevNow:'', prevUntil:'', salesCarry:'',   // 2026-11-30：前のお店をいつまで（送るのは prevUntil の文字）・売上の引き継ぎ
   kids:'', married:'', partner:'', partnerKnows:'', partnerOk:'',
   idPhoto:'', idPhotoBack:'', facePhoto:''
 };
@@ -514,6 +531,7 @@ document.querySelectorAll('.chips[data-multi]').forEach(function(g){
 function onSelect(k,v){
   if(k==='needOkuri') document.getElementById('cond_okuri').classList.toggle('on', v==='はい');
   if(k==='exp')       document.getElementById('cond_exp').classList.toggle('on', v!=='なし');
+  if(k==='prevNow')   document.getElementById('prevUntilRow').classList.toggle('on', v==='辞めた');
   if(k==='other')     document.getElementById('cond_other').classList.toggle('on', v==='あり');
   if(k==='married' || k==='partner') document.getElementById('cond_partner').classList.toggle('on', STATE.married==='既婚' || STATE.partner==='いる');
 }
@@ -561,6 +579,37 @@ function onBirth(){
   el.innerHTML = '満<b>' + STATE.age + '</b>歳' + warn;
 }
 
+/* ---------- 前のお店をいつまで（2026-11-30 ボス） ----------
+   年は今年から10年前まで＋「それより前」。今年はまだ来ていない月を出さない（辞めた月は過去か今月）。
+   送る文字は prevUntilOf だけが作る（サーバ mendanPrevUntil_ が同じ形だけを受け取る） */
+var PU_YEARS = 10;
+function prevUntilOf(now, y, m, today){
+  if(now==='今も') return '今も働いている';
+  if(now!=='辞めた') return '';
+  var ty = (today||new Date()).getFullYear();
+  if(y==='before') return (ty - PU_YEARS) + '年より前';
+  if(y && m) return y + '年' + Number(m) + '月まで';
+  if(y) return y + '年まで';
+  return '辞めた（時期は未入力）';
+}
+function initPrevUntil(){
+  var t = new Date(), ty = t.getFullYear(), el = document.getElementById('f_puy');
+  var h = '<option value="">年</option>';
+  for(var v=ty; v>=ty-PU_YEARS; v--) h += '<option value="'+v+'">'+v+'年</option>';
+  h += '<option value="before">'+(ty-PU_YEARS)+'年より前</option>';
+  el.innerHTML = h;
+  onPrevUntil();
+}
+function onPrevUntil(){
+  var t = new Date(), ty = t.getFullYear();
+  var ey = document.getElementById('f_puy'), em = document.getElementById('f_pum');
+  var last = (Number(ey.value) === ty) ? (t.getMonth()+1) : 12;
+  if(Number(em.value) > last) em.value = '';
+  em.disabled = (ey.value === 'before');
+  if(em.disabled) em.value = '';
+  if(em.options.length - 1 !== last) bdFill_(em, 1, last, '月');
+}
+
 /* ---------- バリデーション ---------- */
 function clearErr(id){ document.getElementById(id).classList.remove('on'); var f=document.getElementById(id.replace('e_','f_')); if(f)f.classList.remove('bad'); }
 function validate(i){
@@ -593,7 +642,8 @@ function collect(i){
   if(k==='basic'){ STATE.name=g('f_name').trim(); STATE.kana=g('f_kana').trim(); STATE.addr=g('f_addr').trim(); STATE.tel=g('f_tel').replace(/[^0-9]/g,''); } /* birth/ageはonBirth()が確定済み */
   if(k==='shift'){ STATE.timeFrom=g('f_from'); STATE.timeTo=g('f_to'); }
   if(k==='okuri'){ STATE.okuriNote=(g('f_okuriNote')||'').trim(); }
-  if(k==='exp'){ STATE.prevSales=(parseFloat(g('f_prevSales'))||0)*10000; STATE.prevWage=parseFloat(g('f_prevWage'))||0; STATE.holdCust=parseFloat(g('f_holdCust'))||0; STATE.expCust=parseFloat(g('f_expCust'))||0; STATE.expSales=(parseFloat(g('f_expSales'))||0)*10000; STATE.otherNote=(g('f_otherNote')||'').trim(); }
+  if(k==='exp'){ STATE.prevSales=(parseFloat(g('f_prevSales'))||0)*10000; STATE.prevWage=parseFloat(g('f_prevWage'))||0; STATE.holdCust=parseFloat(g('f_holdCust'))||0; STATE.expCust=parseFloat(g('f_expCust'))||0; STATE.expSales=(parseFloat(g('f_expSales'))||0)*10000; STATE.otherNote=(g('f_otherNote')||'').trim();
+    STATE.prevUntil=prevUntilOf(STATE.prevNow, g('f_puy'), g('f_pum'), new Date()); }
 }
 
 /* ---------- 写真（既存 canvas 縮小を流用：長辺1000px・JPEG0.75） ---------- */
@@ -698,9 +748,10 @@ function backToGunshi(){
 }
 
 /* node からの検証用（純ロジックのみ） */
-if (typeof module !== 'undefined' && module.exports){ module.exports = { simulate:simulate, calcOne:calcOne, backRatePct:backRatePct }; }
+if (typeof module !== 'undefined' && module.exports){ module.exports = { simulate:simulate, calcOne:calcOne, backRatePct:backRatePct, prevUntilOf:prevUntilOf }; }
 
 initBirth();
+initPrevUntil();
 go(0);
 </script>
 </body>

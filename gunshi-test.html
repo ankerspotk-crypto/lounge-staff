@@ -12651,7 +12651,9 @@ function openMendanDetail(i){
     +row('希望シフト','週'+(m.days||'—')+' '+(m.weekdays||'')+(m.prevWeek?('／前週提出:'+m.prevWeek):''))
     +row('昼職',m.dayJob)+row('送り',(m.okuri||'')+(m.okuriArea?('（'+m.okuriArea+'）'):''))
     +row('お酒',m.drink)+row('苦手な酒',m.weak)+row('同伴',m.dohan)+row('客付き',m.customers)
-    +row('経験',expTxt)+row('ホスト/風俗',(m.hostExp||'-')+' / '+(m.fuzokuExp||'-'))
+    +row('経験',expTxt)
+    +(((m.exp==='あり'||m.exp==='少し'))?row('前店いつまで',m.prevUntil)+row('売上の引き継ぎ',m.salesCarry):'')   /* 2026-11-30 ボス：前のお店をいつまで・売上の引き継ぎ（空なら row が出さない） */
+    +row('ホスト/風俗',(m.hostExp||'-')+' / '+(m.fuzokuExp||'-'))
     +row('他店予定',(m.other==='あり')?('⚠️あり '+(m.otherNote||'')):'なし')
     +row('家庭','子ども:'+(m.kids||'—')+' ／ '+(m.married||'—')+' ／ 交際:'+(m.partner||'—'))
     +(((m.partner==='いる')||(m.married==='既婚'))?row('お相手','この仕事を'+(m.partnerKnows||'—')+' ／ 了承'+(m.partnerOk||'—')):'')
