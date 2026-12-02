@@ -633,7 +633,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-11-27c'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-03a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -4854,6 +4854,7 @@ function showStartPicker() {
   }
 
   if (staffRole === 'キャスト') {
+    tobanCanRow_(g, pickerKey); // 🕘 12/3 段3 開店準備・閉店作業の「できる」✓（キャストだけ）
     var castTopRow = document.createElement('div');
     castTopRow.style.cssText = 'grid-column:span 2;display:flex;gap:8px';
 
@@ -4899,6 +4900,32 @@ function showStartPicker() {
   }
 
   addClearBtn(g);
+}
+
+/* 🕘 12/3 段3 ボス決定「キャストのシフトに、開店準備19時〜 閉店作業 〜1:00 もできるかどうか選択できるようにして」。
+   日ごとに「開店準備（19時〜）できる」「閉店作業（〜1:00）できる」を✓。当番は店舗管理者がこの中から決める（ここで決まるのではない）。
+   ⭐✓に触った日だけ can を送る（触っていない日は今までと1バイトも同じ申請）。外して送る＝できるを消す（決まっていた当番も外れる＝サーバ tobanplan.js） */
+var shiftCan = {}, shiftCanTouched = {};
+function tobanCanRow_(g, key) {
+  var c = shiftCan[key] || { open: false, close: false };
+  var box = document.createElement('div');
+  box.style.cssText = 'grid-column:span 2;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid #3a4a6a;border-radius:10px;background:#101a2c';
+  var head = document.createElement('div');
+  head.style.cssText = 'font-size:12px;color:#9fc3ff';
+  head.textContent = '🕘 この日、できますか？（当番は店舗管理者が決めます）';
+  box.appendChild(head);
+  [['open', '開店準備（19時〜）できる'], ['close', '閉店作業（〜1:00）できる']].forEach(function (x) {
+    var lab = document.createElement('label');
+    lab.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:14px;color:#f2ead9;min-height:40px;cursor:pointer';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!c[x[0]];
+    cb.style.cssText = 'width:22px;height:22px';
+    cb.onchange = function () { var v = shiftCan[key] || { open: false, close: false }; v[x[0]] = cb.checked; shiftCan[key] = v; shiftCanTouched[key] = true; };
+    lab.appendChild(cb);
+    var sp = document.createElement('span'); sp.textContent = x[1]; lab.appendChild(sp);
+    box.appendChild(lab);
+  });
+  g.appendChild(box);
 }
 
 function addClearBtn(g) {
@@ -4947,6 +4974,7 @@ function pickTime(key, t, role) {
   } else {
     delete shiftSelections[key];
     delete shiftRoles[key];
+    delete shiftCan[key]; delete shiftCanTouched[key]; // 🕘 クリアした日は✓も送らない
   }
   closePicker();
   renderShiftCal();
@@ -4982,7 +5010,9 @@ function doSubmit() {
   var submittedTimes = {};
   sortedKeys.forEach(function(k) {
     submittedTimes[k] = shiftSelections[k];
-    shifts.push({ date: k, time: shiftSelections[k], role: shiftRoles[k] || 'キャスト' });
+    var one = { date: k, time: shiftSelections[k], role: shiftRoles[k] || 'キャスト' };
+    if (shiftCanTouched[k] && shiftSelections[k] !== '欠勤') one.can = { open: !!(shiftCan[k] && shiftCan[k].open), close: !!(shiftCan[k] && shiftCan[k].close) }; // 🕘 触った日だけ
+    shifts.push(one);
   });
 
   gasFetch(GAS_URL, {
@@ -5014,7 +5044,7 @@ function doSubmit() {
           pendingShifts[k] = t;
         }
       });
-      shiftSelections = {}; shiftRoles = {};
+      shiftSelections = {}; shiftRoles = {}; shiftCan = {}; shiftCanTouched = {};
       renderShiftCal();
       setTimeout(function() {
         btn.textContent = 'シフトを提出する';
