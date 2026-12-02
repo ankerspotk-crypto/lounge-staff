@@ -17,7 +17,7 @@ const BASE = execFileSync('git', ['show', 'e8c8f26:portal.html'], { cwd: REPO, e
 function el() { const o = { style: {}, children: [], className: '', textContent: '', innerHTML: '', disabled: false, checked: false, appendChild(c) { this.children.push(c); return c; }, classList: { add() {}, remove() {} } }; return o; }
 function world(html) {
   const js = mainScript(html);
-  const fns = ['doSubmit', 'pickTime'].concat(html.indexOf('function tobanCanRow_(') >= 0 ? ['tobanCanRow_'] : []).map((n) => grabFn(js, n));
+  const fns = ['doSubmit', 'pickTime'].concat(html.indexOf('function tobanCanRow_(') >= 0 ? ['tobanCanRow_'] : []).concat(html.indexOf('function tobanCanSrv_(') >= 0 ? ['tobanCanSrv_', 'tobanCanLoad_'] : []).map((n) => grabFn(js, n));
   const els = {};
   const sent = [];
   const sb = {
@@ -25,6 +25,8 @@ function world(html) {
     gasFetch: (u, o) => { sent.push(JSON.parse(o.body)); return new Promise(() => {}); },
     GAS_URL: 'x', userId: 'U1', portalData: { name: 'テスト花子' }, shiftSelections: {}, shiftRoles: {}, pendingShifts: {},
     closePicker() {}, renderShiftCal() {}, alert() {}, setTimeout() {}, console,
+    homeCacheCtx_: () => ({ key: 'K' }), tokuIso_: (md) => '2026-' + ('0' + md.split('/')[0]).slice(-2) + '-' + ('0' + md.split('/')[1]).slice(-2), staffRole: 'キャスト', adminViewAs: '',
+    _tbc: null, _tbcReq: null, TBC_FRESH_MS: 60000, TBC_REQ_MS: 20000, TBC_FAIL_MS: 30000,
   };
   vm.createContext(sb);
   if (html.indexOf('var shiftCan = {}, shiftCanTouched = {};') >= 0) vm.runInContext('var shiftCan = {}, shiftCanTouched = {};', sb);
@@ -58,8 +60,8 @@ W.sb.tobanCanRow_(g, '12/9'); const cb9 = g.children[4].children.slice(1).map((l
 W.sb.pickTime('12/9', '20:00～24:00', 'キャスト'); W.sb.pickTime('12/9', null); W.sb.pickTime('12/9', '21:00～24:00', 'キャスト');
 const p = run(W);
 const of = (d) => p.shifts.find((s) => s.date === d);
-t.eq(of('12/5').can, { open: true, close: false }, '開店だけ✓');
-t.eq(of('12/6').can, { open: false, close: false }, '付けて外した＝外したことを送る（サーバで消す）');
+t.eq(of('12/5').can, { open: true }, 'qa C：触った方だけ送る（開店だけ✓＝閉店は送らない＝サーバで変えない）');
+t.eq(of('12/6').can, { close: false }, '付けて外した＝外したことを送る（サーバで消す）・触っていない開店は送らない');
 t.ok(!('can' in of('12/7')), '欠勤には付けない');
 t.ok(!of('12/8'), 'クリアした日は送らない');
 t.ok(of('12/9') && !('can' in of('12/9')), 'クリアしてから選び直した日は、✓に触り直すまで送らない');
@@ -70,6 +72,24 @@ const W2 = world(NOW); W2.sb.tobanCanRow_(g2, '12/5'); g2.children[0].children[1
 const g3 = { children: [], appendChild(c) { this.children.push(c); return c; } }; W2.sb.tobanCanRow_(g3, '12/5');
 t.eq(g3.children[0].children[1].children[0].checked, true, '開き直しても✓のまま');
 t.ok(/staffRole === 'キャスト'\) \{\n    tobanCanRow_\(g, pickerKey\);/.test(NOW), 'キャストの時だけ出す（黒服・体験の枠には出さない）');
+t.section('④ qa C：✓の初めの値＝前に答えた「できる」（サーバ tab=tobancan の答え）・触っていない方は送らない');
+const W4 = world(NOW);
+W4.sb._tbc = { key: 'K', at: Date.now(), ttl: 60000, a: { '2026-12-05': { open: true, close: true } } };
+const g4 = { children: [], appendChild(c) { this.children.push(c); return c; } };
+W4.sb.tobanCanRow_(g4, '12/5');
+const c4 = g4.children[0].children.slice(1).map((lab) => lab.children[0]);
+t.eq([c4[0].checked, c4[1].checked], [true, true], '前に答えた「できる」が✓で出る');
+c4[1].checked = false; c4[1].onchange();
+const p4 = run(W4);
+t.eq(p4.shifts.find((x) => x.date === '12/5').can, { close: false }, '閉店だけ外した＝閉店だけ送る（開店のできるはサーバで残る）');
+const W5 = world(NOW); W5.sb._tbc = { key: 'other', at: Date.now(), ttl: 60000, a: { '2026-12-05': { open: true, close: true } } };
+const g5 = { children: [], appendChild(c) { this.children.push(c); return c; } }; W5.sb.tobanCanRow_(g5, '12/5');
+t.eq(g5.children[0].children[1].children[0].checked, false, 'ほかの人（代理閲覧の相手が替わった）の答えは使わない');
+const W6 = world(NOW); const urls = []; W6.sb.gasFetch = (u) => { urls.push(u); return new Promise(() => {}); }; W6.sb.tobanCanLoad_(); W6.sb.tobanCanLoad_();
+t.ok(urls.length === 1 && /action=portal&tab=tobancan&userId=U1/.test(urls[0]), '答えを取りに行く（tab=tobancan・取りに行っている間は重ねない）', JSON.stringify(urls));
+const W7 = world(NOW); W7.sb.staffRole = '黒服バイト'; const u7 = []; W7.sb.gasFetch = (u) => { u7.push(u); return new Promise(() => {}); }; W7.sb.tobanCanLoad_();
+t.eq(u7.length, 0, 'キャストでない人は取りに行かない');
+t.ok(/num\(row\['特別日手当'\]\) - num\(row\['黒服時間報酬'\]\)/.test(NOW), 'PM 決定：バック率メーターの母数から当番の黒服の分を除く（給与の計算と同じ）');
 const ok = t.summary();
 console.log('\n合計: ' + t.S.pass + ' 合格 / ' + t.S.fail + ' 失敗');
 process.exit(ok ? 0 : 1);

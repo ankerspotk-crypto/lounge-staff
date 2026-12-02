@@ -633,7 +633,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-03a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-03b'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -2692,7 +2692,8 @@ function renderSales() {
   var jikanH_s = num(row['時間報酬']);
   if (tantoK_s > 0 && jikanH_s > 0) {
     // 🔥 11/27 特別日手当（時間報酬の内数）は倍率の母数から除く（ボス決定＝給与の計算 newBackCalc_ と同じ）。行に「特別日手当」が無い月は今と同じ式
-    var jikanR_s = jikanH_s - num(row['特別日手当']); if (!(jikanR_s > 0)) jikanR_s = jikanH_s;
+    // 🕘 12/3 PM 決定：当番の黒服の分（黒服時間報酬・時間報酬の内数）も母数から除く（給与の計算 newBackCalc_ と同じ）。行に無い月は今と同じ式
+    var jikanR_s = jikanH_s - num(row['特別日手当']) - num(row['黒服時間報酬']); if (!(jikanR_s > 0)) jikanR_s = jikanH_s;
     var bairitu_s  = tantoK_s / jikanR_s;
     var curRate_s  = bairitu_s < 2 ? 10 : (bairitu_s < 3 ? 15 : 20);
     var nextRate_s = bairitu_s < 2 ? 15 : (bairitu_s < 3 ? 20 : null);
@@ -4335,6 +4336,7 @@ function renderShiftCal() {
   renderDeclineBtn();
   shopRestLoad_(); // 🏷 店都合の休み：暦を描いた後に取りに行く（60秒は覚える・届いて変わっていれば描き直す）
   if (typeof tokuLoad_ === 'function') tokuLoad_();     // 🔥 特別日・👔黒服の人数：同じ形（60秒は覚える・届いて変わっていれば描き直す）
+  if (typeof tobanCanLoad_ === 'function') tobanCanLoad_(); // 🕘 前に答えた「できる」（✓の初めの値・キャストだけ・60秒は覚える）
 }
 
 /* 🏷 店都合の休み（2026-11-25 ボス指示）：⚖️出勤調整で店の都合で休ませた日を、暦で「欠勤」ではなく「休み／店都合」と出す。
@@ -4904,10 +4906,48 @@ function showStartPicker() {
 
 /* 🕘 12/3 段3 ボス決定「キャストのシフトに、開店準備19時〜 閉店作業 〜1:00 もできるかどうか選択できるようにして」。
    日ごとに「開店準備（19時〜）できる」「閉店作業（〜1:00）できる」を✓。当番は店舗管理者がこの中から決める（ここで決まるのではない）。
-   ⭐✓に触った日だけ can を送る（触っていない日は今までと1バイトも同じ申請）。外して送る＝できるを消す（決まっていた当番も外れる＝サーバ tobanplan.js） */
+   ⭐✓に触った日だけ can を送る（触っていない日は今までと1バイトも同じ申請）。外して送る＝できるを消す（決まっていた当番も外れる＝サーバ tobanplan.js）
+   ⭐qa C（12/3）：✓の初めの値＝前に答えた「できる」（サーバ tab=tobancan の答え・tobanCanLoad_）。送るのは触った方だけ（shiftCan[key] に触った方だけ入る）
+     ＝答えがまだ届いていない・読めないときに開いても、触っていない方はサーバで変わらない（前の答えを消さない） */
 var shiftCan = {}, shiftCanTouched = {};
+var TBC_FRESH_MS = 60000, TBC_REQ_MS = 20000, TBC_FAIL_MS = 30000;
+var _tbc = null, _tbcReq = null; // _tbc＝{ key, at, ttl, a: { 'yyyy-MM-dd': { open, close } } }（🔥特別日 tokuLoad_ と同じ形）
+function tobanCanSrv_(key) {
+  var a = (_tbc && _tbc.key === homeCacheCtx_().key && _tbc.a) ? _tbc.a : {};
+  var iso = (typeof tokuIso_ === 'function') ? tokuIso_(key) : '';
+  var c = a[iso];
+  return { open: !!(c && c.open === true), close: !!(c && c.close === true) };
+}
+function tobanCanLoad_() {
+  if (staffRole !== 'キャスト') return;   // ✓はキャストだけ（サーバも役割を見る）
+  var key = homeCacheCtx_().key, now = Date.now();
+  if (_tbc && _tbc.key === key && now - _tbc.at >= 0 && now - _tbc.at < (_tbc.ttl || TBC_FRESH_MS)) return;
+  if (_tbcReq && _tbcReq.key === key && now - _tbcReq.at >= 0 && now - _tbcReq.at < TBC_REQ_MS) return;
+  var req = { key: key, at: now };
+  _tbcReq = req;
+  var url = GAS_URL + '?action=portal&tab=tobancan&userId=' + encodeURIComponent(userId);
+  if (adminViewAs) url += '&viewAs=' + encodeURIComponent(adminViewAs);
+  gasFetch(url)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (_tbcReq !== req) return;
+      _tbcReq = null;
+      if (homeCacheCtx_().key !== key) return;
+      var a = {};
+      if (d && d.ok === true && d.can && typeof d.can === 'object') Object.keys(d.can).forEach(function(k) { var c = d.can[k]; if (/^\d{4}-\d{2}-\d{2}$/.test(k) && c && typeof c === 'object') a[k] = { open: c.open === true, close: c.close === true }; });
+      _tbc = { key: key, at: Date.now(), ttl: TBC_FRESH_MS, a: a };
+    })
+    .catch(function() {
+      if (_tbcReq !== req) return;
+      _tbcReq = null;
+      if (homeCacheCtx_().key !== key) return;
+      _tbc = { key: key, at: Date.now(), ttl: TBC_FAIL_MS, a: (_tbc && _tbc.key === key && _tbc.a) ? _tbc.a : {} };
+    });
+}
+function tobanCanForget_() { _tbc = null; } // シフトを出した直後＝次に暦を描くとき取り直す
 function tobanCanRow_(g, key) {
-  var c = shiftCan[key] || { open: false, close: false };
+  var srv = tobanCanSrv_(key), mine = shiftCan[key] || {};
+  var c = { open: Object.prototype.hasOwnProperty.call(mine, 'open') ? !!mine.open : srv.open, close: Object.prototype.hasOwnProperty.call(mine, 'close') ? !!mine.close : srv.close };
   var box = document.createElement('div');
   box.style.cssText = 'grid-column:span 2;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid #3a4a6a;border-radius:10px;background:#101a2c';
   var head = document.createElement('div');
@@ -4920,7 +4960,7 @@ function tobanCanRow_(g, key) {
     var cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = !!c[x[0]];
     cb.style.cssText = 'width:22px;height:22px';
-    cb.onchange = function () { var v = shiftCan[key] || { open: false, close: false }; v[x[0]] = cb.checked; shiftCan[key] = v; shiftCanTouched[key] = true; };
+    cb.onchange = function () { var v = shiftCan[key] || {}; v[x[0]] = cb.checked; shiftCan[key] = v; shiftCanTouched[key] = true; }; // 触った方だけ
     lab.appendChild(cb);
     var sp = document.createElement('span'); sp.textContent = x[1]; lab.appendChild(sp);
     box.appendChild(lab);
@@ -5011,7 +5051,7 @@ function doSubmit() {
   sortedKeys.forEach(function(k) {
     submittedTimes[k] = shiftSelections[k];
     var one = { date: k, time: shiftSelections[k], role: shiftRoles[k] || 'キャスト' };
-    if (shiftCanTouched[k] && shiftSelections[k] !== '欠勤') one.can = { open: !!(shiftCan[k] && shiftCan[k].open), close: !!(shiftCan[k] && shiftCan[k].close) }; // 🕘 触った日だけ
+    if (shiftCanTouched[k] && shiftSelections[k] !== '欠勤' && shiftCan[k]) { var cn = {}; ['open', 'close'].forEach(function(x) { if (Object.prototype.hasOwnProperty.call(shiftCan[k], x)) cn[x] = !!shiftCan[k][x]; }); if (Object.keys(cn).length) one.can = cn; } // 🕘 触った日の触った方だけ（qa C）
     shifts.push(one);
   });
 
@@ -5024,6 +5064,7 @@ function doSubmit() {
     if (d.ok) {
       decBonusForget_(); // 🎁 シフトを出した＝ホームの特別報酬の日数を次に取り直す
       if (typeof tokuForget_ === 'function') tokuForget_();     // 👔 シフトを出した＝黒服の人数を次に暦を描くとき取り直す
+      if (typeof tobanCanForget_ === 'function') tobanCanForget_(); // 🕘 出した「できる」を次に暦を描くとき取り直す
       btn.textContent = '✓ 提出しました';
       btn.style.background = '#1a4422';
       // 🏖店休日で受け付けられなかった日（＝店休日を設定する前に開いた画面から送った場合）。
