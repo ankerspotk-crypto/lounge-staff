@@ -633,7 +633,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-03b'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-04a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -677,6 +677,34 @@ function stripGhostData_(d) {
 }
 // ゴーストが触れる画面か（ボタンを消すだけでなく、直接呼ばれても通さない）
 function ghostAllows_(tab) { return !ghost || GHOST_DENY_KEYS.indexOf(tab) < 0; }
+
+/* 👔KURO_ONLY（2026-12-04 ボス指示「黒服から、ポータルサイトのシフト提出以外みれないようにしておいて」）
+   黒服（名簿の役割が黒服社員・黒服バイト・管理者でない）は、ログインしたらシフトの提出の画面だけ。ホーム・メニュー・ほかの画面は出さない。
+   ⭐判定はサーバだけ（GAS kuroportal.js portalKuroOnly_ → ホームの答えの印 kuroOnly）。画面は印を見るだけ＝役割の名前をここで比べない。
+   ⭐管理者は対象外。ただし「👤キャスト表示」で黒服を選んだときは、黒服が実際に見る画面（シフトだけ）を出す（管理者モードの代理は今までどおり全部）。
+   ⚠️ここは表示の制御。中身の遮断はサーバ（GAS の関所＝シフトの口以外は kuroonly で断る・homerest は中身なし／portal-edge の /portal/home も断る）が本体。 */
+function kuroOnlyNow_() { return !!(portalData && portalData.kuroOnly) && (!isAdmin || previewMode); }
+var KURO_STRIP_KEYS_ = ['seats', 'working', 'reservations', 'vacancy', 'notices'];
+// 黒服の本人の答え・覚えから、シフトに要らない中身を落とす（サーバは送ってこない＝念のための二重。管理者のキャスト表示の答えは落とさない＝管理者の端末）
+function stripKuroData_(d) {
+  if (!d || !d.kuroOnly || d.isAdmin) return d;
+  KURO_STRIP_KEYS_.forEach(function (k) { delete d[k]; });
+  return d;
+}
+// 黒服の唯一の画面＝シフトの提出。シフトが届く前は「読み込み中」・取れなかったら［再読み込み］（空の暦を出して「予定なし」に見せない）
+function renderKuroShift_() {
+  contentTargetId = 'content';
+  switchTabActive('shift');
+  var st = (typeof homeShiftState_ === 'function') ? homeShiftState_() : '';
+  if (st === 'loading' || st === 'err') {
+    document.getElementById('submit-bar').style.display = 'none';
+    setContent(st === 'loading'
+      ? '<div class="loading">シフトを読み込み中...</div>'
+      : '<div class="err">シフトを取れませんでした' + retryBtn_('loadPortal') + '</div>');
+    return;
+  }
+  renderShiftCal();
+}
 var pendingShifts = {};
 
 function fmt(n) {
@@ -1217,7 +1245,9 @@ if (_devUid) {
 /* 💰STATS_FRESH v6→v7（2026-11-24）＝成績（売上・給与）がホームの覚えに混ざって保存され、次に開いた日も成績を取りに行かなかった
    （10月分の給与を公開した後も［給与明細］が「データなし」のまま＝ボスへ申告）。いまは成績を覚えに入れない（writeHomeCache_／readHomeCache_ が STATS_KEYS_ を落とす）。
    ⭐版を上げて、成績の混ざった今の覚え（v6／v6e）を全員1回だけ捨てる（読まない・次に書くとき homeCachePrune_ が消す）。次のホームの表示が一度だけ遅くなる。 */
-var HOME_CACHE_VER = (typeof EDGE_ON !== 'undefined' && EDGE_ON) ? 'v7e' : 'v7';
+/* 👔KURO_ONLY v7→v8（2026-12-04）＝黒服（黒服社員・黒服バイト）はシフトの提出だけ。サーバが homerest の中身（席・出勤中・今日の予約・空席・お知らせ）を黒服に返さなくなった。
+   ⭐版を上げて、黒服の端末に残っている前の覚え（今日の予約の客名・お知らせ）を全員1回だけ捨てる（読まない・次に書くとき homeCachePrune_ が消す）。 */
+var HOME_CACHE_VER = (typeof EDGE_ON !== 'undefined' && EDGE_ON) ? 'v8e' : 'v8';
 var HOME_CACHE_MAX_MS = 3 * 24 * 3600 * 1000; // 3日超は初期描画に使わない（裏取得はする）
 // 画面の種類：c＝本人／a＝管理者が代理で見る／p＝管理者のキャスト表示（プレビュー＝未公開の月の金額を受け取らない応答）。⛔混ぜない
 function homeCacheMode_() { return previewMode ? 'p' : (adminViewAs ? 'a' : 'c'); }
@@ -1247,6 +1277,7 @@ function writeHomeCache_(d, ctx) {
   ctx = ctx || homeCacheCtx_();
   if (!ctx.u) return;
   if (d && d._pt) { d = Object.assign({}, d); delete d._pt; delete d._ptExp; } // 🔐 券は portalAuth:v1 だけに置く
+  if (d && typeof stripKuroData_ === 'function') d = stripKuroData_(Object.assign({}, d)); // 👔 黒服の本人の覚えに席・予約・空席・お知らせを書かない（サーバは空で返す＝キーごと落とす）
   if (d) d = statsStrip_(Object.assign({}, d)); // 💰STATS_FRESH：成績（STATS_KEYS_）はホームの覚えに入れない。⛔入れると次に開いた日も「取ってある」と見て取りに行かなかった（2026-11-24）。⚠️写しから落とす＝画面の portalData は消さない
   try { localStorage.setItem(ctx.key, JSON.stringify({ t: Date.now(), u: ctx.u, m: ctx.m, va: ctx.va, d: d })); } catch (e) {}
   homeCachePrune_(ctx.u);
@@ -1316,6 +1347,7 @@ function homeShiftFail_(seq, painted) {
   if (!_homeShift || _homeShift.seq !== seq) return;
   _homeShift.st = 'err';
   if (painted && currentTab === 'home') { try { renderTab('home'); } catch (e) {} }
+  else if (painted && (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { try { renderKuroShift_(); } catch (e) {} } // 👔 黒服の「読み込み中」を「取れませんでした」に替える
 }
 // キャスト本人のホームペイロードを画面に反映（初回キャッシュ描画と最新反映で共用）
 function applyHomePayload_(d) {
@@ -1325,6 +1357,7 @@ function applyHomePayload_(d) {
   if (onLeave && currentTab !== 'home' && LEAVE_KEYS.indexOf(currentTab) < 0) currentTab = 'home';
   ghost = !!d.ghost;     // 今日以降の出勤ゼロ＝予約管理／席リクエスト／今日の予約／空席を出さない
   stripGhostData_(d);    // 古いキャッシュ由来の予約/空席が画面に残らないよう毎回落とす
+  if (typeof stripKuroData_ === 'function') stripKuroData_(d); // 👔 黒服の本人＝シフトに要らない中身を画面にも覚えにも持たない
   /* ⛔2026-09-28＝ここで `currentTab='home'` に書き戻していた。
      ⚠️実害＝案内（renderGhostNotice）を出した数秒後に **遅れて届いたホームの応答** がタブを home に戻し、
        画面をホームで塗り潰す＝本人には「押しても何も起きない」に見える（ゆきの申告そのもの）。
@@ -1341,6 +1374,7 @@ function applyHomePayload_(d) {
   if (d.pendingShifts) Object.keys(d.pendingShifts).forEach(function(k){ pendingShifts[k] = d.pendingShifts[k]; });
   if (!currentMonth && d.months && d.months.length > 0) currentMonth = d.months[0];
   updateAdminBar(adminCastList);
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) currentTab = 'shift'; // 👔 黒服はシフトの提出だけ（ホームに戻さない）
   renderTab(currentTab);
 }
 function loadPortal(month) {
@@ -1452,7 +1486,7 @@ function loadPortal(month) {
   function edgeKick_(liteOk) {
     edgeSt.wait = false;
     if (mySeq !== _homeLoadSeq) return;
-    if (!liteOk) { restOnce_(''); return; }
+    if (!liteOk || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { restOnce_(''); return; } // 👔 黒服は Worker の「今日」を呼ばない（Worker も断る・GAS の homerest は中身なし）
     edgeHomeFetch_().then(function (d) {
       if (mySeq !== _homeLoadSeq) return;
       if (!d) { restOnce_(''); return; }
@@ -1584,6 +1618,12 @@ function switchTabActive(tab) {
 function updateNav(tab) {
   var nav = document.getElementById('navbar');
   if (!nav) return;
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { // 👔 黒服＝戻る先（ホーム）が無い。題と［再読み込み］だけ
+    nav.style.display = 'flex';
+    nav.innerHTML = '<span style="font-size:15px;font-weight:600;color:#f2ead9;padding:6px 2px">' + SECTIONS.shift.i + ' ' + SECTIONS.shift.t + '</span>'
+      + '<button onclick="loadPortal()" style="background:none;border:1px solid #4a3a1e;border-radius:999px;color:#e6cf95;font-size:12px;font-weight:700;cursor:pointer;padding:5px 12px">↻ 再読み込み</button>';
+    return;
+  }
   if (tab === 'home' || !SECTIONS[tab]) { nav.innerHTML = ''; nav.style.display = 'none'; return; }
   nav.style.display = 'flex';
   nav.innerHTML =
@@ -1679,6 +1719,7 @@ function renderGhostNotice(tab) {
 
 function switchTab(tab) {
   contentTargetId = 'content';
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服はどのボタン・どの道から来てもシフトの提出だけ
   if (!leaveAllows_(tab)) { switchTabActive('home'); renderHome(); return; }
   /* 🗓 出勤予定が無い方が 予約管理／席リクエスト を押したとき＝⭐**理由を出して止める**（ボス確定 2026-09-28）。
      ⛔ホームへ弾き返すな＝何も起きないように見えて「壊れている」と受け取られる（ゆきの申告がこの形）。
@@ -1710,6 +1751,7 @@ function switchTab(tab) {
 }
 
 function renderTab(tab) {
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服はシフトの提出だけ（届いた答えでホームを描き直さない）
   if (!leaveAllows_(tab)) { switchTabActive('home'); renderHome(); return; }
   /* 🗓 出勤予定が無い方の 予約管理／席リクエスト＝⛔**ホームへ弾き返さず、理由を出す**（switchTab と同じ形）。
      ⛔ここを switchTab と違う形にしていたのが 2026-09-28 の取りこぼし＝
@@ -1910,6 +1952,7 @@ function loadBoard(){
 
 function renderHome(){
   contentTargetId = 'content';
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服にはホームを描かない（呼び出し・予約・メニューを出さない）
   // 👤キャスト表示モードでキャスト未選択 → プレビュー対象を選ばせる（管理者ホームは出さない）
   if (previewMode && !adminViewAs) {
     setContent('<div class="card" style="text-align:center;color:#b09f74;font-size:14px;line-height:1.9;padding:34px 18px">'
