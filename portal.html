@@ -485,6 +485,30 @@ header h1 { font-size: 17px; font-weight: 600; }
 .smgmt-total-row td.smgmt-name-col { background: #0c1526; color: #e6cf95; }
 .smgmt-total-row .tp { color: #e0b84a; font-size: 8px; }
 .smgmt-cell.today-col { outline: 1.5px solid #8a6d3a; outline-offset: -1.5px; }
+/* 🕘 開店準備（19時〜）に入れる人（2026-12-04 ボス・全員シフト＝管理者だけ）。⭐クラスは smgmt-op- で始まる物だけ＝ほかの画面に当たらない */
+.smgmt-op-row td { background: #14100a; color: #e6cf95; font-weight: 700; cursor: default; }
+.smgmt-op-row td.smgmt-name-col { background: #110d07; color: #e6cf95; font-size: 10px; }
+.smgmt-op-row td.op-warn { background: #2a1208; color: #ff9a6a; }
+.smgmt-op-row td.op-off { color: #6a5a3a; font-weight: 400; }
+.smgmt-op-row .op-adm { font-size: 8px; }
+.smgmt-op-card { margin-top: 12px; border: 1px solid #4a3a1c; border-radius: 10px; background: #14100a; padding: 10px 12px; }
+.smgmt-op-card.op-warn { border-color: #8a4a2a; background: #1f0f07; }
+.smgmt-op-card.op-off { border-color: #2a2318; background: #100d08; }
+.smgmt-op-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; color: #b09f74; }
+.smgmt-op-head b { font-size: 15px; color: #e6cf95; white-space: nowrap; }
+.smgmt-op-card.op-warn .smgmt-op-head b { color: #ff9a6a; }
+.smgmt-op-card.op-off .smgmt-op-head b { color: #6a5a3a; font-weight: 400; }
+.smgmt-op-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.smgmt-op-chip { max-width: 100%; overflow-wrap: anywhere; word-break: break-all; font-size: 13px; color: #f2ead9; background: #1d170d; border: 1px solid #33291a; border-radius: 7px; padding: 4px 9px; }
+.smgmt-op-legend { margin-top: 7px; font-size: 10px; color: #8d8168; }
+.smgmt-op-list { margin-top: 12px; border: 1px solid #33291a; border-radius: 10px; background: #14100a; padding: 10px 12px; }
+.smgmt-op-list-title { font-size: 12px; color: #b09f74; margin-bottom: 6px; }
+.smgmt-op-line { display: flex; gap: 8px; padding: 4px 0; border-top: 1px solid #1f1a11; font-size: 12px; color: #f2ead9; line-height: 1.5; }
+.smgmt-op-line.op-first { border-top: none; }
+.smgmt-op-line .op-d { flex: 0 0 auto; color: #b09f74; white-space: nowrap; }
+.smgmt-op-line .op-v { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
+.smgmt-op-line.op-warn .op-v { color: #ff9a6a; }
+.smgmt-op-line.op-off .op-v { color: #6a5a3a; }
 .smgmt-actions { display: flex; gap: 8px; padding: 10px 16px; position: fixed; bottom: 0; left: 0; right: 0; background: #0b0a07; border-top: 1px solid #33291a; }
 .smgmt-actions button { flex: 1; border: 1px solid #33291a; border-radius: 8px; background: #16130d; color: #b8a67c; padding: 9px 4px; font-size: 13px; cursor: pointer; }
 .smgmt-actions button.primary { background: #241d10; border-color: #8a6a2e; color: #e6cf95; }
@@ -633,7 +657,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-04b'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-04c'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -7473,9 +7497,104 @@ var smgmtDayIdx = -1;       // 日ごと表示の対象日インデックス（-
 var DOW_JA = ['日','月','火','水','木','金','土'];
 var ROLE_ORDER = ['キャスト','体験','派遣','黒服社員','黒服バイト','黒服'];
 
+/* ============================================================
+   🕘 開店準備（19時〜）に入れる人（2026-12-04 ボス「ポータルのシフト一覧でも、管理者とりくが分かるように」→ 開店準備の当番として）
+   ⭐判定の正本は GAS（castshiftnotice.js csnOpenPrepList_＝LINE のシフト通知の一覧と同じ）。画面は返ってきた物を描くだけ。
+     ⛔ここで人数を数え直さない・✓や管理者を判定しない（同じ条件を2箇所で判定しない）。
+   ・口：?action=portal&tab=openprep&days=N（管理者だけ・既定14・上限62）→ {ok, head, days:[{date, md:'M/d', dow, off, n, people:[{name, open🕘, admin👑}]}]}
+     全員シフトの見出し（'M/D'＝smgmtData.headers）と md で引き合わせる。一覧に無い日（過ぎた日・シフト表の最後より先）は何も出さない。
+   ⛔口が無い GAS（@1114 以前＝tab=openprep を知らない）・エラー・通信不良のときは、この欄を出さない（全員シフトはいつもどおり）。
+     ⚠️@1114 以前は tab=openprep を知らず、管理者（viewAs なし）は「キャスト一覧だけ」の答え（ok:true・castList・days なし）が返る＝days が配列のときだけ使う。
+   ・管理者（adminPriv()＝👤キャスト表示中は false）のときだけ取りに行く。黒服・キャストの画面には出ない。
+   ・届いたら置き場（id=smgmt-op-*）だけを塗る＝編集シートを開いていても閉じない。
+   ============================================================ */
+var smgmtOpenPrep = null;   // md → day（届いて使えるときだけ）。null＝出さない
+var smgmtOpenPrepSeq = 0;   // 古い答えを捨てる番号（開き直し・保存の後の取り直し）
+var SMGMT_OPENPREP_DAYS = 62; // 週・日の送りで先の日も見られるように上限まで（GAS はシフト表の最後の出勤日で切る）
+function loadOpenPrep_() {
+  var my = ++smgmtOpenPrepSeq;
+  if (!adminPriv()) { smgmtOpenPrep = null; return; }
+  gasFetch(GAS_URL + '?action=portal&tab=openprep&days=' + SMGMT_OPENPREP_DAYS + '&userId=' + encodeURIComponent(userId))
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (my !== smgmtOpenPrepSeq) return;
+      var map = null;
+      if (d && d.ok === true && Array.isArray(d.days)) {
+        map = {};
+        d.days.forEach(function(x) {
+          if (!x || typeof x.md !== 'string') return;
+          map[x.md] = { md: x.md, dow: String(x.dow || ''), off: !!x.off,
+            people: Array.isArray(x.people) ? x.people.filter(function(p){ return p && p.name != null; }) : [] };
+        });
+      }
+      smgmtOpenPrep = map;
+      smgmtOpenPrepPaint_();
+    })
+    .catch(function() { if (my === smgmtOpenPrepSeq) { smgmtOpenPrep = null; smgmtOpenPrepPaint_(); } });
+}
+// 人数は GAS の people の数（n と同じ・off の日は people が空）。名前＋🕘（当番に決めた人）＋👑（管理者）
+function smgmtOpName_(p) { return esc(String(p.name)) + (p.open ? '🕘' : '') + (p.admin ? '👑' : ''); }
+function smgmtOpOf_(md) { return (smgmtOpenPrep && adminPriv() && Object.prototype.hasOwnProperty.call(smgmtOpenPrep, md)) ? smgmtOpenPrep[md] : null; }
+// 📋日ごと：その日のカード（無い日は ''）
+function smgmtOpenPrepDayHtml_(md) {
+  var x = smgmtOpOf_(md);
+  if (!x) return '';
+  var n = x.people.length;
+  var cls = x.off ? ' op-off' : (n ? '' : ' op-warn');
+  var val = x.off ? '休' : (n ? n + '人' : '⚠️ 0人');
+  var names = (!x.off && n) ? '<div class="smgmt-op-names">' + x.people.map(function(p){ return '<span class="smgmt-op-chip">' + smgmtOpName_(p) + '</span>'; }).join('') + '</div>' : '';
+  var anyO = x.people.some(function(p){ return p.open; }), anyA = x.people.some(function(p){ return p.admin; });
+  var leg = (anyO || anyA) ? '<div class="smgmt-op-legend">' + [anyO ? '🕘＝開店当番' : '', anyA ? '👑＝管理者（✓なしでも数える）' : ''].filter(String).join('　') + '</div>' : '';
+  return '<div class="smgmt-op-card' + cls + '"><div class="smgmt-op-head"><span>🕘 開店準備（19時〜）に入れる人</span><b>' + val + '</b></div>' + names + leg + '</div>';
+}
+// 🗓週表示：👥人数の下の1行（セルは人数だけ・👑がいれば印）。見える7日に1日も無ければ ''
+function smgmtOpenPrepRowHtml_(viewHeaders, todayStr) {
+  if (!viewHeaders.some(function(h){ return !!smgmtOpOf_(h); })) return '';
+  var tr = '<td class="smgmt-name-col" title="開店準備（19時〜）に入れる人">🕘準備</td>';
+  viewHeaders.forEach(function(h) {
+    var x = smgmtOpOf_(h), todayCls = h === todayStr ? ' today-col' : '';
+    if (!x) { tr += '<td class="smgmt-cell' + todayCls + '"></td>'; return; }
+    var n = x.people.length;
+    if (x.off) { tr += '<td class="smgmt-cell op-off' + todayCls + '">休</td>'; return; }
+    if (!n) { tr += '<td class="smgmt-cell op-warn' + todayCls + '">⚠️0</td>'; return; }
+    tr += '<td class="smgmt-cell' + todayCls + '">' + n + (x.people.some(function(p){ return p.admin; }) ? '<span class="op-adm">👑</span>' : '') + '</td>';
+  });
+  return tr;
+}
+// 🗓週表示：表の下に見える7日の名前（無い日は出さない）
+function smgmtOpenPrepListHtml_(viewHeaders) {
+  var lines = [];
+  viewHeaders.forEach(function(h) {
+    var x = smgmtOpOf_(h);
+    if (!x) return;
+    var n = x.people.length;
+    var cls = x.off ? ' op-off' : (n ? '' : ' op-warn');
+    var v = x.off ? '休' : (n ? n + '人：' + x.people.map(smgmtOpName_).join('・') : '⚠️ 0人');
+    lines.push('<div class="smgmt-op-line' + cls + (lines.length ? '' : ' op-first') + '"><span class="op-d">' + esc(x.md) + (x.dow ? '（' + esc(x.dow) + '）' : '') + '</span><span class="op-v">' + v + '</span></div>');
+  });
+  if (!lines.length) return '';
+  return '<div class="smgmt-op-list-title">🕘 開店準備（19時〜）に入れる人　<span style="font-size:10px;color:#8d8168">🕘＝開店当番　👑＝管理者</span></div>' + lines.join('');
+}
+// 届いた・取り直した・使えなくなったとき：置き場だけを塗り直す（全員シフトの再描画はしない＝編集シート・横の送りを崩さない）
+function smgmtOpenPrepPaint_() {
+  if (!smgmtData) return;
+  var dayEl = document.getElementById('smgmt-op-day');
+  if (dayEl) dayEl.innerHTML = smgmtOpenPrepDayHtml_(dayEl.getAttribute('data-md') || '');
+  var rowEl = document.getElementById('smgmt-op-row'), listEl = document.getElementById('smgmt-op-list');
+  if (rowEl || listEl) {
+    var vh = smgmtWeekHeaders_(), today = new Date(), ts = (today.getMonth()+1) + '/' + today.getDate();
+    if (rowEl) { var tr = smgmtOpenPrepRowHtml_(vh, ts); rowEl.innerHTML = tr; rowEl.style.display = tr ? '' : 'none'; }
+    if (listEl) { var li = smgmtOpenPrepListHtml_(vh); listEl.innerHTML = li; listEl.style.display = li ? '' : 'none'; }
+  }
+}
+// 週表示に今見えている7日（renderShiftMgmt と同じ切り方）
+function smgmtWeekHeaders_() { var h = (smgmtData && smgmtData.headers) || []; return h.slice(Math.max(0, smgmtViewStart), Math.max(0, smgmtViewStart) + 7); }
+
 function loadShiftMgmt() {
   smgmtViewStart = -1;
   smgmtDayIdx = -1;
+  smgmtOpenPrep = null;
+  loadOpenPrep_();   // 🕘 全員シフトと並べて取りに行く（待たない・落ちても全員シフトはいつもどおり）
   setContent('<div class="loading">読み込み中...</div>');
   gasFetch(GAS_URL + '?action=portal&tab=shiftMgmt&userId=' + encodeURIComponent(userId))
     .then(function(r) { return r.json(); })
@@ -7575,6 +7694,9 @@ function renderShiftMgmt() {
     tbody += '<td class="smgmt-cell' + todayCls + '" style="cursor:default">' + cf + (pd ? '<span class="tp">+' + pd + '</span>' : '') + '</td>';
   });
   tbody += '</tr>';
+  // 🕘 開店準備（19時〜）に入れる人＝人数の下の1行（GAS の答えが無い・届く前は隠しておき、届いたら smgmtOpenPrepPaint_ が塗る）
+  var opRow = smgmtOpenPrepRowHtml_(viewHeaders, todayStr);
+  tbody += '<tr class="smgmt-op-row" id="smgmt-op-row"' + (opRow ? '' : ' style="display:none"') + '>' + opRow + '</tr>';
   displayGroups.forEach(function(g) {
     tbody += '<tr class="smgmt-role-row"><td colspan="' + (viewHeaders.length+1) + '">' + g.label + '</td></tr>';
     g.members.forEach(function(row) {
@@ -7604,6 +7726,7 @@ function renderShiftMgmt() {
     + '<div class="smgmt-grid-outer" id="smgmt-grid-outer">'
     + '<table class="smgmt-table"><thead>' + thead + '</thead><tbody>' + tbody + '</tbody></table>'
     + '</div>'
+    + (function(){ var li = smgmtOpenPrepListHtml_(viewHeaders); return '<div class="smgmt-op-list" id="smgmt-op-list"' + (li ? '' : ' style="display:none"') + '>' + li + '</div>'; })()
     + smgmtActionsHtml_()
     + '</div>'
     + smgmtEditSheetHtml_();
@@ -7695,6 +7818,8 @@ function renderShiftMgmtDay() {
     + '</div>'
     + '<button class="smgmt-nav-btn" onclick="smgmtNavDay(1)"' + (canNext?'':' disabled style="opacity:.3"') + '>▶</button>'
     + '</div>'
+    // 🕘 開店準備（19時〜）に入れる人＝日付の下のカード（答えが無い日・届く前は空。届いたら smgmtOpenPrepPaint_ が塗る）
+    + '<div id="smgmt-op-day" data-md="' + esc(day) + '">' + smgmtOpenPrepDayHtml_(day) + '</div>'
     + '<div style="margin-top:14px">' + listHtml + '</div>'
     + smgmtActionsHtml_()
     + '</div>'
@@ -7797,6 +7922,7 @@ function saveShiftCell() {
           }
         });
         renderShiftMgmt();
+        loadOpenPrep_();   // 🕘 休み・出勤を変えたら開店準備の人数も変わる＝GAS に取り直す（届くまでは前の答えのまま）
       }
     })
     .catch(function() { alert('通信エラー'); });
