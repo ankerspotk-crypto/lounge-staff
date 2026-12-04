@@ -633,7 +633,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-04a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-04b'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -678,32 +678,29 @@ function stripGhostData_(d) {
 // ゴーストが触れる画面か（ボタンを消すだけでなく、直接呼ばれても通さない）
 function ghostAllows_(tab) { return !ghost || GHOST_DENY_KEYS.indexOf(tab) < 0; }
 
-/* 👔KURO_ONLY（2026-12-04 ボス指示「黒服から、ポータルサイトのシフト提出以外みれないようにしておいて」）
-   黒服（名簿の役割が黒服社員・黒服バイト・管理者でない）は、ログインしたらシフトの提出の画面だけ。ホーム・メニュー・ほかの画面は出さない。
+/* 👔KURO_ONLY（2026-12-04 ボス指示「黒服から、ポータルサイトのシフト提出以外みれないようにしておいて」→ 同日ボス決定で4つ足した）
+   黒服（名簿の役割が黒服社員・黒服バイト・管理者でない）が使えるのは5つだけ：
+     シフト提出（shift）・お知らせ（board）・給与明細と受け取り報告（stats の給与明細だけ）・スキルテスト（skill）・12月の特別ボーナス（ホームのカード）。
+   ホームはあいさつ・未読のお知らせ・12月の特別ボーナスのカード・この4つのメニューだけ（呼び出し・今日の予約・空席・成績は出さない）。
    ⭐判定はサーバだけ（GAS kuroportal.js portalKuroOnly_ → ホームの答えの印 kuroOnly）。画面は印を見るだけ＝役割の名前をここで比べない。
-   ⭐管理者は対象外。ただし「👤キャスト表示」で黒服を選んだときは、黒服が実際に見る画面（シフトだけ）を出す（管理者モードの代理は今までどおり全部）。
-   ⚠️ここは表示の制御。中身の遮断はサーバ（GAS の関所＝シフトの口以外は kuroonly で断る・homerest は中身なし／portal-edge の /portal/home も断る）が本体。 */
+   ⭐管理者は対象外。ただし「👤キャスト表示」で黒服を選んだときは、黒服が実際に見る画面を出す（管理者モードの代理は今までどおり全部）。
+   ⚠️ここは表示の制御。中身の遮断はサーバ（GAS の関所＝5つ以外は kuroonly で断る・homerest はお知らせだけ・stats は給与明細の分だけ／portal-edge の /portal/home も断る）が本体。 */
 function kuroOnlyNow_() { return !!(portalData && portalData.kuroOnly) && (!isAdmin || previewMode); }
-var KURO_STRIP_KEYS_ = ['seats', 'working', 'reservations', 'vacancy', 'notices'];
-// 黒服の本人の答え・覚えから、シフトに要らない中身を落とす（サーバは送ってこない＝念のための二重。管理者のキャスト表示の答えは落とさない＝管理者の端末）
+var KURO_KEYS = ['board', 'shift', 'stats', 'skill']; // 黒服のメニュー（＋ホームの12月の特別ボーナスのカード＝5つ）
+// 黒服が触れる画面か（ボタンを消すだけでなく、直接呼ばれても通さない＝休職中の leaveAllows_ と同じ形）
+function kuroAllows_(tab) { return !kuroOnlyNow_() || tab === 'home' || KURO_KEYS.indexOf(tab) >= 0; }
+var KURO_STRIP_KEYS_ = ['seats', 'working', 'reservations', 'vacancy'];
+// 黒服の本人の答え・覚えから、使わない中身を落とす（サーバは空で送ってくる＝念のための二重。お知らせは残す。管理者のキャスト表示の答えは落とさない＝管理者の端末）
 function stripKuroData_(d) {
   if (!d || !d.kuroOnly || d.isAdmin) return d;
   KURO_STRIP_KEYS_.forEach(function (k) { delete d[k]; });
   return d;
 }
-// 黒服の唯一の画面＝シフトの提出。シフトが届く前は「読み込み中」・取れなかったら［再読み込み］（空の暦を出して「予定なし」に見せない）
-function renderKuroShift_() {
+// 黒服のホーム（あいさつ・未読のお知らせ・12月の特別ボーナス・メニュー4つ）。呼び出し・予約・空席・成績のカードと、その取りに行きは出さない
+function renderKuroHome_() {
   contentTargetId = 'content';
-  switchTabActive('shift');
-  var st = (typeof homeShiftState_ === 'function') ? homeShiftState_() : '';
-  if (st === 'loading' || st === 'err') {
-    document.getElementById('submit-bar').style.display = 'none';
-    setContent(st === 'loading'
-      ? '<div class="loading">シフトを読み込み中...</div>'
-      : '<div class="err">シフトを取れませんでした' + retryBtn_('loadPortal') + '</div>');
-    return;
-  }
-  renderShiftCal();
+  setContent(homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeDecBonusCard() + homeMenu());
+  loadDecBonus_();
 }
 var pendingShifts = {};
 
@@ -1347,7 +1344,6 @@ function homeShiftFail_(seq, painted) {
   if (!_homeShift || _homeShift.seq !== seq) return;
   _homeShift.st = 'err';
   if (painted && currentTab === 'home') { try { renderTab('home'); } catch (e) {} }
-  else if (painted && (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { try { renderKuroShift_(); } catch (e) {} } // 👔 黒服の「読み込み中」を「取れませんでした」に替える
 }
 // キャスト本人のホームペイロードを画面に反映（初回キャッシュ描画と最新反映で共用）
 function applyHomePayload_(d) {
@@ -1374,7 +1370,7 @@ function applyHomePayload_(d) {
   if (d.pendingShifts) Object.keys(d.pendingShifts).forEach(function(k){ pendingShifts[k] = d.pendingShifts[k]; });
   if (!currentMonth && d.months && d.months.length > 0) currentMonth = d.months[0];
   updateAdminBar(adminCastList);
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) currentTab = 'shift'; // 👔 黒服はシフトの提出だけ（ホームに戻さない）
+  if (typeof kuroAllows_ === 'function' && !kuroAllows_(currentTab)) currentTab = 'home'; // 👔 黒服＝5つ以外の画面にいたらホームへ（休職中と同じ形）
   renderTab(currentTab);
 }
 function loadPortal(month) {
@@ -1486,7 +1482,7 @@ function loadPortal(month) {
   function edgeKick_(liteOk) {
     edgeSt.wait = false;
     if (mySeq !== _homeLoadSeq) return;
-    if (!liteOk || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { restOnce_(''); return; } // 👔 黒服は Worker の「今日」を呼ばない（Worker も断る・GAS の homerest は中身なし）
+    if (!liteOk || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { restOnce_(''); return; } // 👔 黒服は Worker の「今日」を呼ばない（Worker も断る・GAS の homerest はお知らせだけ）
     edgeHomeFetch_().then(function (d) {
       if (mySeq !== _homeLoadSeq) return;
       if (!d) { restOnce_(''); return; }
@@ -1618,17 +1614,11 @@ function switchTabActive(tab) {
 function updateNav(tab) {
   var nav = document.getElementById('navbar');
   if (!nav) return;
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { // 👔 黒服＝戻る先（ホーム）が無い。題と［再読み込み］だけ
-    nav.style.display = 'flex';
-    nav.innerHTML = '<span style="font-size:15px;font-weight:600;color:#f2ead9;padding:6px 2px">' + SECTIONS.shift.i + ' ' + SECTIONS.shift.t + '</span>'
-      + '<button onclick="loadPortal()" style="background:none;border:1px solid #4a3a1e;border-radius:999px;color:#e6cf95;font-size:12px;font-weight:700;cursor:pointer;padding:5px 12px">↻ 再読み込み</button>';
-    return;
-  }
   if (tab === 'home' || !SECTIONS[tab]) { nav.innerHTML = ''; nav.style.display = 'none'; return; }
   nav.style.display = 'flex';
   nav.innerHTML =
     '<button onclick="switchTab(\'home\')" style="background:none;border:none;color:#e6cf95;font-size:15px;font-weight:700;cursor:pointer;padding:6px 2px;display:flex;align-items:center;gap:3px">‹ ホーム</button>'
-    + '<span style="font-size:15px;font-weight:600;color:#f2ead9">' + SECTIONS[tab].i + ' ' + SECTIONS[tab].t + '</span>'
+    + '<span style="font-size:15px;font-weight:600;color:#f2ead9">' + SECTIONS[tab].i + ' ' + ((tab === 'stats' && typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) ? '給与明細' : SECTIONS[tab].t) + '</span>' // 👔 黒服は「売上・給与」でなく給与明細だけ
     + '<span style="width:64px"></span>';
 }
 
@@ -1636,7 +1626,7 @@ function updateNav(tab) {
 function menuBtn(key) {
   var s = SECTIONS[key];
   // 休職中は売上・伝票を出さないので、ボタンの文言も実態（給与明細だけ）に合わせる
-  if (onLeave && key === 'stats') s = { t: '給与明細', i: s.i };
+  if ((onLeave || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) && key === 'stats') s = { t: '給与明細', i: s.i }; // 👔 黒服も給与明細だけ
   // お知らせボタンは未読件数を赤バッジで表示（見る側が一目で未読を判断できる）
   var badge = '';
   if (key === 'board') {
@@ -1671,6 +1661,7 @@ function homeMenu() {
   // 📝 スキルテスト受験は 黒服 と 管理者属性 だけに出す（作問・結果はコンソール）
   //   ⚠️キャスト表示中は adminPriv()=false ＝ プレビュー対象が黒服のときだけ出る（本人と同じ挙動）
   if (!onLeave && (adminPriv() || staffRole === '黒服社員' || staffRole === '黒服バイト' || staffRole === '黒服')) castKeys.push('skill');
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) castKeys = castKeys.filter(function(k){ return KURO_KEYS.indexOf(k) >= 0; }); // 👔 黒服＝お知らせ・シフト提出・給与明細・スキルテストの4つだけ
   var html = '<div style="font-size:12px;color:#b09f74;letter-spacing:.5px;margin:8px 2px 10px">メニュー</div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' + castKeys.map(menuBtn).join('') + '</div>';
   if (adminPriv()) {
@@ -1719,7 +1710,7 @@ function renderGhostNotice(tab) {
 
 function switchTab(tab) {
   contentTargetId = 'content';
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服はどのボタン・どの道から来てもシフトの提出だけ
+  if (typeof kuroAllows_ === 'function' && !kuroAllows_(tab)) { switchTabActive('home'); renderHome(); return; } // 👔 黒服＝5つ以外はホームへ（直接呼ばれても通さない）
   if (!leaveAllows_(tab)) { switchTabActive('home'); renderHome(); return; }
   /* 🗓 出勤予定が無い方が 予約管理／席リクエスト を押したとき＝⭐**理由を出して止める**（ボス確定 2026-09-28）。
      ⛔ホームへ弾き返すな＝何も起きないように見えて「壊れている」と受け取られる（ゆきの申告がこの形）。
@@ -1751,7 +1742,7 @@ function switchTab(tab) {
 }
 
 function renderTab(tab) {
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服はシフトの提出だけ（届いた答えでホームを描き直さない）
+  if (typeof kuroAllows_ === 'function' && !kuroAllows_(tab)) { switchTabActive('home'); renderHome(); return; } // 👔 黒服＝5つ以外はホームへ
   if (!leaveAllows_(tab)) { switchTabActive('home'); renderHome(); return; }
   /* 🗓 出勤予定が無い方の 予約管理／席リクエスト＝⛔**ホームへ弾き返さず、理由を出す**（switchTab と同じ形）。
      ⛔ここを switchTab と違う形にしていたのが 2026-09-28 の取りこぼし＝
@@ -1952,7 +1943,7 @@ function loadBoard(){
 
 function renderHome(){
   contentTargetId = 'content';
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroShift_(); return; } // 👔 黒服にはホームを描かない（呼び出し・予約・メニューを出さない）
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroHome_(); return; } // 👔 黒服のホーム（呼び出し・予約・空席・成績を出さない）
   // 👤キャスト表示モードでキャスト未選択 → プレビュー対象を選ばせる（管理者ホームは出さない）
   if (previewMode && !adminViewAs) {
     setContent('<div class="card" style="text-align:center;color:#b09f74;font-size:14px;line-height:1.9;padding:34px 18px">'
@@ -2354,8 +2345,9 @@ function statsAutoRecheck_() {
 function renderStats() {
   var labels = { sales: '売上明細', kyuritsu: '成績', bills: '伝票', pay: '給与明細', ranking: 'ランキング' };
   // 休職中は給与明細のみ（売上明細・伝票・ランキングは出さない）。サブタブ自体を1本に畳む。
-  var subKeys = onLeave ? ['pay'] : ['sales', 'kyuritsu', 'bills', 'pay', 'ranking'];
-  if (onLeave) statsSubTab = 'pay';
+  var payOnly = onLeave || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()); // 👔 黒服も給与明細だけ（サーバも給与明細の分しか返さない）
+  var subKeys = payOnly ? ['pay'] : ['sales', 'kyuritsu', 'bills', 'pay', 'ranking'];
+  if (payOnly) statsSubTab = 'pay';
   var subtabs = '<div style="display:flex;gap:5px;margin-bottom:12px;flex-wrap:wrap">'
     + subKeys.map(function(t) {
         return '<div style="flex:1;min-width:54px;padding:8px 4px;text-align:center;font-size:12px;cursor:pointer;border-radius:7px;'
@@ -2518,7 +2510,7 @@ function renderBillItems(d){
 }
 
 function statsSubSwitch(t) {
-  if (onLeave && t !== 'pay') return; // 休職中は給与明細から出さない
+  if ((onLeave || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) && t !== 'pay') return; // 休職中・黒服は給与明細から出さない
   statsSubTab = t;
   renderStats();
 }

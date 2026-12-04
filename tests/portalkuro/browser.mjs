@@ -117,11 +117,17 @@ const STATE = `(function(){
   return { tab: currentTab, days: c ? c.querySelectorAll('.day').length : -1, text: c ? c.innerText : '', menu: c ? /メニュー/.test(c.innerText) : null,
     navText: nav ? nav.innerText : '', navShown: nav ? nav.style.display : '', submitShown: sb ? sb.style.display : '', calls: window.__calls.slice(), miss: window.__miss.slice(), home: home,
     pd: portalData ? Object.keys(portalData).join(',') : null, hs: (typeof _homeShift !== 'undefined') ? JSON.stringify(_homeShift) : '', html: c ? c.innerHTML.slice(0, 300) : '',
+    menuBtns: c ? Array.prototype.map.call(c.querySelectorAll('button[onclick^="switchTab"]'), function(b){ return b.innerText.replace(/\\s+/g, ' ').trim(); }) : [],
+    subtabs: c ? Array.prototype.map.call(c.querySelectorAll('[onclick^="statsSubSwitch"]'), function(b){ return b.innerText.trim(); }) : [],
     banner: (document.getElementById('preview-banner') || {}).innerText || '', kuro: (typeof kuroOnlyNow_ === 'function') ? kuroOnlyNow_() : null };
 })()`;
-const SHIFT_TABS = ['homelite', 'homerest', 'tokubetsu', 'shoprest', 'tobancan', 'home'];
+const SHIFT_TABS = ['homelite', 'homerest', 'tokubetsu', 'shoprest', 'tobancan', 'home', 'decbonus', 'stats', 'skill']; // 黒服に許した口（GAS の PORTAL_KURO_ALLOW_TABS_ と同じ）
+const KURO_MENU = ['お知らせ', 'シフト提出', '給与明細', 'スキルテスト'];
+// メニューのボタンの文字（未読の数・絵文字を除いた名前）。KURO_MENU に無い名前はそのまま返す＝余計なボタンがあれば赤
+const btns = (x) => x.menuBtns.map((b) => KURO_MENU.filter((m) => b.indexOf(m) >= 0)[0] || b);
+const NOT_FOR_KURO = /今日の予約|空席|呼び出し|ヘルプ|今月のあなた|予約管理|顧客管理|席リクエスト|売上明細|ランキング|伝票|ワイン|誕生日/;
 const tabsOf = (calls) => calls.filter((c) => /^GET /.test(c)).map((c) => c.slice(4).split(/[@ ]/)[0]);
-const REST = ['seats', 'working', 'reservations', 'vacancy', 'notices'];
+const REST = ['seats', 'working', 'reservations', 'vacancy'];
 
 try {
   console.log('\n■ 画面の通し試験（' + SIDE + '・' + path.basename(HTML) + '）');
@@ -138,36 +144,54 @@ try {
       }
       await P.close(); return st;
     }
-    ok(st.tab === 'shift' && st.days >= 28, label + '：開いたらシフトの暦（' + st.days + ' 日）', JSON.stringify({ tab: st.tab, pd: st.pd, hs: st.hs, html: st.html, kuro: st.kuro }));
-    ok(st.menu === false && !/今日の予約|空席|お知らせ|呼び出し|給与|成績/.test(st.text), label + '：メニュー・今日の予約・空席・お知らせ・給与の文字が無い', st.text.slice(0, 200));
-    ok(st.navShown === 'flex' && !/ホーム/.test(st.navText) && /再読み込み/.test(st.navText) && /シフト提出/.test(st.navText), label + '：上の帯は「シフト提出」と［再読み込み］だけ（‹ ホームが無い）', st.navText);
-    ok(st.submitShown === 'block', label + '：提出のボタンの帯が出ている');
+    ok(st.tab === 'home' && st.kuro === true, label + '：開いたら黒服のホーム', JSON.stringify({ tab: st.tab, kuro: st.kuro, html: st.html }));
+    ok(JSON.stringify(btns(st)) === JSON.stringify(KURO_MENU), label + '：メニューはお知らせ・シフト提出・給与明細・スキルテストの4つだけ（' + st.menuBtns.join('／') + '）', JSON.stringify(st.menuBtns));
+    ok(/12月の特別ボーナス/.test(st.text), label + '：ホームに12月の特別ボーナスのカード（5つ目）', st.text.slice(0, 200));
+    ok(!NOT_FOR_KURO.test(st.text), label + '：ホームに予約・空席・呼び出し・成績などの文字が無い', (st.text.match(NOT_FOR_KURO) || [''])[0] + ' / ' + st.text.slice(0, 200));
+    ok(/テスト全員あての知らせ/.test(st.text), label + '：未読のお知らせ（全員あて）がホームに出る', st.text.slice(0, 200));
     const tabs = tabsOf(st.calls);
-    ok(tabs.length > 0 && tabs.every((t) => SHIFT_TABS.indexOf(t) >= 0), label + '：画面が頼んだ GAS の口はシフトの口だけ（' + Array.from(new Set(tabs)).join('・') + '）', st.calls.join(' / '));
+    ok(tabs.length > 0 && tabs.every((t) => SHIFT_TABS.indexOf(t) >= 0), label + '：画面が頼んだ GAS の口は許した口だけ（' + Array.from(new Set(tabs)).join('・') + '）', st.calls.join(' / '));
     ok(st.miss.length === 0, label + '：答えの表に無い依頼をしていない', st.miss.join(' / '));
-    ok(st.home.length === 1 && /^portalHome:v8e?:/.test(st.home[0].k) && REST.every((k) => st.home[0].keys.indexOf(k) < 0) && st.home[0].keys.indexOf('shifts') >= 0, label + '：端末の覚え（v8）にシフトはあり・席／予約／空席／お知らせは無い', JSON.stringify(st.home));
-    // どの道から呼んでもシフトのまま
-    await P.ev("switchTab('stats'); switchTab('yoyaku'); switchTab('board'); switchTab('home'); renderHome(); renderTab('customers'); 1");
-    await sleep(400);
-    const st2 = await P.ev(STATE);
-    ok(st2.tab === 'shift' && st2.days >= 28 && st2.menu === false, label + '：switchTab(stats/yoyaku/board/home)・renderHome・renderTab(customers) を呼んでもシフトのまま');
-    ok(tabsOf(st2.calls).every((t) => SHIFT_TABS.indexOf(t) >= 0), label + '：その後も頼んだ口はシフトの口だけ', st2.calls.join(' / '));
-    // 日を押すとシフトの選び方（重ね画面）が出る
+    ok(st.home.length === 1 && /^portalHome:v8e?:/.test(st.home[0].k) && REST.every((k) => st.home[0].keys.indexOf(k) < 0) && st.home[0].keys.indexOf('shifts') >= 0 && st.home[0].keys.indexOf('notices') >= 0, label + '：端末の覚え（v8）にシフト・お知らせはあり・席／出勤中／予約／空席は無い', JSON.stringify(st.home));
+    // 5つ以外はどの道から呼んでもホーム
+    await P.ev("switchTab('yoyaku'); 1"); await sleep(200); let sx = await P.ev(STATE);
+    ok(sx.tab === 'home' && sx.kuro === true, label + '：switchTab(yoyaku) はホームへ戻す');
+    await P.ev("switchTab('customers'); switchTab('wine'); switchTab('kyuritsu'); switchTab('hair'); switchTab('seatreq'); renderTab('custbday'); 1"); await sleep(300); sx = await P.ev(STATE);
+    ok(sx.tab === 'home' && !NOT_FOR_KURO.test(sx.text), label + '：顧客・ワイン・成績・領収書・席リクエスト・誕生日も、どの道から呼んでもホーム');
+    // シフト提出
+    await P.ev("switchTab('shift'); 1"); await sleep(400); sx = await P.ev(STATE);
+    ok(sx.tab === 'shift' && sx.days >= 28 && /ホーム/.test(sx.navText) && sx.submitShown === 'block', label + '：シフト提出（暦・提出の帯・‹ ホーム）', sx.navText);
     const opened = await P.ev("(function(){ var d = Array.prototype.slice.call(document.querySelectorAll('#content .day')).filter(function(x){ return x.getAttribute('onclick'); })[12]; if (!d) return 'noday'; d.click(); return document.getElementById('picker-overlay').classList.contains('show') ? 'open' : 'closed'; })()");
-    ok(opened === 'open', label + '：日を押すとシフトの選び方（重ね画面）が出る', opened);
-    const pk = await P.ev("document.getElementById('picker-grid').innerText");
-    ok(/黒服フル/.test(pk), label + '：選び方は黒服の枠（黒服フル）＝シフトの画面の中身は今のまま', pk.slice(0, 120));
+    ok(opened === 'open' && /黒服フル/.test(await P.ev("document.getElementById('picker-grid').innerText")), label + '：日を押すと選び方（黒服の枠）＝シフトの中身は今のまま', opened);
+    if (SHOTS) { await P.s('Emulation.setDeviceMetricsOverride', SIZES.phone); await P.nav(); await P.ev("switchTab('shift'); 1"); await sleep(400); await P.ev("(function(){ var d = Array.prototype.slice.call(document.querySelectorAll('#content .day')).filter(function(x){ return x.getAttribute('onclick'); })[12]; d && d.click(); return 1; })()"); await sleep(300); await P.shot(SIDE + '_' + who + '_phone_picker'); await P.ev('closePicker(); 1'); await P.s('Emulation.setDeviceMetricsOverride', SIZES.ipadL); await P.nav(); }
+    await P.ev("closePicker(); 1");
+    // お知らせ
+    await P.ev("switchTab('board'); 1"); await sleep(300); sx = await P.ev(STATE);
+    ok(sx.tab === 'board' && /テスト黒服あての知らせ/.test(sx.text) && /テスト全員あての知らせ/.test(sx.text) && !/テストキャストあての知らせ/.test(sx.text), label + '：お知らせ＝黒服あて・全員あてが見える（キャストあては見えない）', sx.text.slice(0, 200));
+    // 給与明細
+    statsKey: {
+      await P.ev("switchTab('stats'); 1"); await sleep(600); sx = await P.ev(STATE);
+      ok(sx.tab === 'stats' && JSON.stringify(sx.subtabs) === JSON.stringify(['給与明細']), label + '：給与明細のサブタブは「給与明細」だけ（売上明細・成績・伝票・ランキング無し）', JSON.stringify(sx.subtabs));
+      ok(/給与明細/.test(sx.navText) && !/売上/.test(sx.navText), label + '：上の帯の題は「給与明細」（「売上・給与」と書かない）', sx.navText);
+      ok(!/売上明細|ランキング|伝票/.test(sx.text) && tabsOf(sx.calls).indexOf('stats') >= 0, label + '：給与明細の画面に売上明細・ランキング・伝票が出ない（tab=stats を1本だけ）', sx.text.slice(0, 160));
+      await P.ev("statsSubSwitch('sales'); statsSubSwitch('ranking'); 1"); await sleep(200); const sy = await P.ev(STATE);
+      ok(JSON.stringify(sy.subtabs) === JSON.stringify(['給与明細']) && tabsOf(sy.calls).every((t) => SHIFT_TABS.indexOf(t) >= 0), label + '：statsSubSwitch(sales/ranking) を呼んでも給与明細のまま・ランキングを取りに行かない');
+      if (SHOTS) { await P.shot(SIDE + '_' + who + '_ipadL_pay'); }
+    }
+    // スキルテスト
+    await P.ev("switchTab('skill'); 1"); await sleep(600); sx = await P.ev(STATE);
+    ok(sx.tab === 'skill' && /初級/.test(sx.text), label + '：スキルテストの級の一覧が出る', sx.text.slice(0, 160));
+    ok(sx.miss.length === 0 && tabsOf(sx.calls).every((t) => SHIFT_TABS.indexOf(t) >= 0), label + '：ここまで頼んだ口は全部許した口・表に無い依頼なし', sx.calls.join(' / ') + ' / miss ' + sx.miss.join(','));
     if (SHOTS) {
-      await P.ev("closePicker(); 1");
       for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.nav(); await P.shot(SIDE + '_' + who + '_' + sz); }
-      await P.ev("(function(){ var d = Array.prototype.slice.call(document.querySelectorAll('#content .day')).filter(function(x){ return x.getAttribute('onclick'); })[12]; d && d.click(); return 1; })()");
-      await sleep(300); await P.shot(SIDE + '_' + who + '_phone_picker');
+      await P.ev("switchTab('board'); 1"); await sleep(300); await P.shot(SIDE + '_' + who + '_phone_board');
+      await P.ev("switchTab('shift'); 1"); await sleep(400); await P.shot(SIDE + '_' + who + '_phone_shift');
     }
     // 覚えで開き直す（答えを遅らせる＝覚えで先に描いた画面を見る）
     await P.close();
     const P2 = await openPage(who, 'ipadL', { delay: 2500, wait: 1200 });
     const st3 = await P2.ev(STATE);
-    ok(st3.tab === 'shift' && st3.menu === false, label + '：答えが届く前（端末の覚えで先に描いた画面）もシフトだけ（ホームを一瞬も出さない）', st3.text.slice(0, 120));
+    ok(st3.tab === 'home' && st3.kuro === true && !NOT_FOR_KURO.test(st3.text), label + '：答えが届く前（端末の覚えで先に描いた画面）も黒服のホーム（予約・空席を一瞬も出さない）', st3.text.slice(0, 120));
     await P2.close();
     return st;
   };
@@ -214,8 +238,8 @@ try {
     await P.ev("setPreviewMode(true); adminChange(" + JSON.stringify(NAMES.KURO) + "); 1"); await sleep(1500);
     st = await P.ev(STATE);
     if (SIDE === 'after') {
-      ok(st.tab === 'shift' && st.days >= 28 && st.menu === false && /プレビュー中/.test(st.banner), '👤キャスト表示で黒服を選ぶ＝黒服が見る画面（シフトだけ）＋プレビュー中の帯', st.text.slice(0, 120) + ' / ' + st.banner);
-      ok(!/ホーム/.test(st.navText), '👤キャスト表示（黒服）の上の帯にも「‹ ホーム」は無い', st.navText);
+      ok(st.tab === 'home' && st.kuro === true && /プレビュー中/.test(st.banner) && !NOT_FOR_KURO.test(st.text), '👤キャスト表示で黒服を選ぶ＝黒服が見る画面（黒服のホーム）＋プレビュー中の帯', st.text.slice(0, 120) + ' / ' + st.banner);
+      ok(JSON.stringify(btns(st)) === JSON.stringify(KURO_MENU), '👤キャスト表示（黒服）のメニューも4つだけ', JSON.stringify(st.menuBtns));
       await P.ev("adminChange(" + JSON.stringify(NAMES.CAST) + "); 1"); await sleep(1500);
       const st2 = await P.ev(STATE);
       ok(st2.tab === 'home' && st2.menu === true, '👤キャスト表示でキャストを選ぶ＝今までどおりホームとメニュー', st2.text.slice(0, 120));
