@@ -282,6 +282,9 @@ try {
         if (SHOTS) await P.shot('after_long_day_12-5_' + sz, true);
         await goWeek(P); st = await P.ev(ST);
         ok(st.lines.some((l) => l.indexOf(LONG) >= 0) && st.over.length === 0, '長い名前（' + sz + '・週表示の名前の欄）：はみ出し0（ページの横スクロールなし）', st.over.join(' / '));
+        // 下の固定の帯（＋派遣追加・＋体験追加）：いちばん下まで送ると名前の欄の最後の行が帯に隠れない（.smgmt-wrap の下の余白 80px）
+        const hid = await P.ev("(function(){ window.scrollTo(0, document.documentElement.scrollHeight); var ls = document.querySelectorAll('#smgmt-op-list .smgmt-op-line'), last = ls[ls.length - 1], bar = document.querySelector('.smgmt-actions'); if (!last || !bar) return 'none'; var r = last.getBoundingClientRect(), b = bar.getBoundingClientRect(); window.scrollTo(0, 0); return r.bottom <= b.top + 1 ? 'ok' : ('hidden ' + Math.round(r.bottom) + '>' + Math.round(b.top)); })()");
+        ok(hid === 'ok', '長い名前（' + sz + '・週表示）：いちばん下まで送ると最後の行が下の固定の帯に隠れない', hid);
         if (SHOTS) await P.shot('after_long_week_' + sz, true);
       }
       await P.close();
