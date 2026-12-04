@@ -17,10 +17,12 @@ const M = [
   ['メニューを絞らない', "  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) castKeys = castKeys.filter(", "  if (false) castKeys = castKeys.filter("],
   ['メニューに予約管理を足す', "var KURO_KEYS = ['board', 'shift', 'stats', 'skill'];", "var KURO_KEYS = ['board', 'shift', 'stats', 'skill', 'yoyaku'];"],
   ['給与明細のサブタブを絞らない', "  var payOnly = onLeave || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_());", "  var payOnly = onLeave;"],
-  ['ホームの特別ボーナスのカードを出さない', "'</div>' + homeDecBonusCard() + homeMenu());", "'</div>' + homeMenu());"],
+  ['ホームの特別ボーナスのカードを出さない', "homeShiftCardHtml_() + homeDecBonusCard() + homeMenu());", "homeShiftCardHtml_() + homeMenu());"],
   ['覚えの版を上げない', "? 'v8e' : 'v8';", "? 'v7e' : 'v7';"],
   ['キャスト表示でない管理者にも効かせる', '(!isAdmin || previewMode)', '(true)'],
   ['覚えに書く前に落とさない', "  if (d && typeof stripKuroData_ === 'function') d = stripKuroData_(Object.assign({}, d));", '  if (false) d = 0;'],
+  ['Worker の「今日」を黒服でも呼ぶ（edgeKick_）', "    if (!liteOk || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) { restOnce_(''); return; }", "    if (!liteOk) { restOnce_(''); return; }"],
+  ['黒服のホームに次の出勤を出さない', "'</div>' + homeShiftCardHtml_() + homeDecBonusCard() + homeMenu());", "'</div>' + homeDecBonusCard() + homeMenu());"],
   ['お知らせも落とす', "var KURO_STRIP_KEYS_ = ['seats', 'working', 'reservations', 'vacancy'];", "var KURO_STRIP_KEYS_ = ['seats', 'working', 'reservations', 'vacancy', 'notices'];"],
 ];
 let bad = 0;

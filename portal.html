@@ -681,7 +681,7 @@ function ghostAllows_(tab) { return !ghost || GHOST_DENY_KEYS.indexOf(tab) < 0; 
 /* 👔KURO_ONLY（2026-12-04 ボス指示「黒服から、ポータルサイトのシフト提出以外みれないようにしておいて」→ 同日ボス決定で4つ足した）
    黒服（名簿の役割が黒服社員・黒服バイト・管理者でない）が使えるのは5つだけ：
      シフト提出（shift）・お知らせ（board）・給与明細と受け取り報告（stats の給与明細だけ）・スキルテスト（skill）・12月の特別ボーナス（ホームのカード）。
-   ホームはあいさつ・未読のお知らせ・12月の特別ボーナスのカード・この4つのメニューだけ（呼び出し・今日の予約・空席・成績は出さない）。
+   ホームはあいさつ・未読のお知らせ・次の出勤・12月の特別ボーナスのカード・この4つのメニューだけ（呼び出し・今日の予約・空席・成績は出さない）。
    ⭐判定はサーバだけ（GAS kuroportal.js portalKuroOnly_ → ホームの答えの印 kuroOnly）。画面は印を見るだけ＝役割の名前をここで比べない。
    ⭐管理者は対象外。ただし「👤キャスト表示」で黒服を選んだときは、黒服が実際に見る画面を出す（管理者モードの代理は今までどおり全部）。
    ⚠️ここは表示の制御。中身の遮断はサーバ（GAS の関所＝5つ以外は kuroonly で断る・homerest はお知らせだけ・stats は給与明細の分だけ／portal-edge の /portal/home も断る）が本体。 */
@@ -696,10 +696,10 @@ function stripKuroData_(d) {
   KURO_STRIP_KEYS_.forEach(function (k) { delete d[k]; });
   return d;
 }
-// 黒服のホーム（あいさつ・未読のお知らせ・12月の特別ボーナス・メニュー4つ）。呼び出し・予約・空席・成績のカードと、その取りに行きは出さない
+// 黒服のホーム（あいさつ・未読のお知らせ・次の出勤・12月の特別ボーナス・メニュー4つ）。呼び出し・予約・空席・成績のカードと、その取りに行きは出さない
 function renderKuroHome_() {
   contentTargetId = 'content';
-  setContent(homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeDecBonusCard() + homeMenu());
+  setContent(homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeShiftCardHtml_() + homeDecBonusCard() + homeMenu()); // 次の出勤（シフトの情報＝PM 判断 12/4）
   loadDecBonus_();
 }
 var pendingShifts = {};
@@ -1941,28 +1941,8 @@ function loadBoard(){
 // 🏆表彰（匿名ピア投票）・⚔️いえやす合戦は 2026-10-10 ボス指示で削除（apply-remove-vote-kassen.js）。
 //   サーバ側（award.js／kassen.js）も同じ号令で外す。シート（表彰_*／合戦_*）は消していない＝読まれなくなるだけ。
 
-function renderHome(){
-  contentTargetId = 'content';
-  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroHome_(); return; } // 👔 黒服のホーム（呼び出し・予約・空席・成績を出さない）
-  // 👤キャスト表示モードでキャスト未選択 → プレビュー対象を選ばせる（管理者ホームは出さない）
-  if (previewMode && !adminViewAs) {
-    setContent('<div class="card" style="text-align:center;color:#b09f74;font-size:14px;line-height:1.9;padding:34px 18px">'
-      + '👤 <b style="color:#efe4cd">キャスト表示（プレビュー）</b><br>'
-      + '上の「プレビュー」からキャストを選ぶと、<br>そのキャストが実際に見る画面をそのまま確認できます。<br>'
-      + '<span style="font-size:12px;color:#8d7c56">管理機能は表示されません。</span></div>');
-    return;
-  }
-  // 管理者でキャスト未選択 → 呼び出し＋案内＋メニュー（previewMode時は上でreturn済み）
-  if (isAdmin && !adminViewAs) {
-    setContent(homeGreetHero() + homeDecBonusCard() + homeCallCard() // 🎁 管理者でも役割が黒服社員なら自分の特別報酬（出すかはサーバが決める）
-      + '<div class="card" style="text-align:center;color:#b09f74;font-size:13px;line-height:1.7">下のメニューから操作を選べます。<br>キャスト個別の画面は、上のドロップダウンでキャストを選んでください。</div>'
-      + homeMenu());
-    homeWorking = true; applyWorkingGate();
-    loadMySeat();
-    loadDecBonus_();
-    return;
-  }
-  var me = homeMyName();
+// 次の出勤カード（ホームと黒服のホームで共用＝同じ判定・同じ見た目を1か所で）
+function homeShiftCardHtml_(){
   var ns = homeNextShift();
 
   // --- 次の出勤カード ---
@@ -2013,7 +1993,32 @@ function renderHome(){
       + '<button onclick="switchTab(\'shift\')" style="width:100%;padding:13px;background:#8a6a2e;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700">シフトを提出する</button>'
       + '</div>';
   }
+  return shiftCard;
+}
 
+function renderHome(){
+  contentTargetId = 'content';
+  if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) { renderKuroHome_(); return; } // 👔 黒服のホーム（呼び出し・予約・空席・成績を出さない）
+  // 👤キャスト表示モードでキャスト未選択 → プレビュー対象を選ばせる（管理者ホームは出さない）
+  if (previewMode && !adminViewAs) {
+    setContent('<div class="card" style="text-align:center;color:#b09f74;font-size:14px;line-height:1.9;padding:34px 18px">'
+      + '👤 <b style="color:#efe4cd">キャスト表示（プレビュー）</b><br>'
+      + '上の「プレビュー」からキャストを選ぶと、<br>そのキャストが実際に見る画面をそのまま確認できます。<br>'
+      + '<span style="font-size:12px;color:#8d7c56">管理機能は表示されません。</span></div>');
+    return;
+  }
+  // 管理者でキャスト未選択 → 呼び出し＋案内＋メニュー（previewMode時は上でreturn済み）
+  if (isAdmin && !adminViewAs) {
+    setContent(homeGreetHero() + homeDecBonusCard() + homeCallCard() // 🎁 管理者でも役割が黒服社員なら自分の特別報酬（出すかはサーバが決める）
+      + '<div class="card" style="text-align:center;color:#b09f74;font-size:13px;line-height:1.7">下のメニューから操作を選べます。<br>キャスト個別の画面は、上のドロップダウンでキャストを選んでください。</div>'
+      + homeMenu());
+    homeWorking = true; applyWorkingGate();
+    loadMySeat();
+    loadDecBonus_();
+    return;
+  }
+  var me = homeMyName();
+  var shiftCard = homeShiftCardHtml_(); // --- 次の出勤カード（黒服のホームと共用）---
   // --- 今日の予約カード（枠だけ先に出して非同期で埋める）。休職中は予約・空席・呼び出しを出さない ---
   // ⚠️休職中である旨は本人の画面に一切表示しない（ボス指定2026-07-15）。メニューが黙って減るだけ。
   // ＝本人が「予約が消えた」と黒服に問い合わせてくる可能性がある点は承知の上での判断。

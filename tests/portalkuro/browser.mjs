@@ -64,9 +64,35 @@ function mockSource(opts) {
     window.__calls = []; window.__miss = [];
     ${opts.seed ? 'try{' + Object.keys(opts.seed).map((k) => 'localStorage.setItem(' + JSON.stringify(k) + ',' + JSON.stringify(opts.seed[k]) + ');').join('') + '}catch(e){}' : ''}
     function resp(o){ return new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } }); }
+    var LIFF = ${JSON.stringify(opts.liff || '')}, LNAME = ${JSON.stringify(opts.liff ? NAMES[opts.liff] || opts.liff : '')};
+    // 本番の道（LIFF → Worker の入口）を通すときだけ：LIFF の偽物（SDK は Chrome で塞いでいる）。⭐#u= を使わない＝edgeActive_() が true の道
+    if (LIFF) window.liff = { init: function(){ return Promise.resolve(); }, isLoggedIn: function(){ return true; }, isInClient: function(){ return true; },
+      getProfile: function(){ return Promise.resolve({ userId: LIFF, displayName: LNAME }); }, getIDToken: function(){ return 'fake-idt'; }, login: function(){}, logout: function(){} };
+    function respH(o, st, h){ return new Response(JSON.stringify(o), { status: st || 200, headers: Object.assign({ 'content-type': 'application/json' }, h || {}) }); }
     window.fetch = function(input, init){
       var u = String(input && input.url || input);
       var later = function(o){ return new Promise(function(r){ setTimeout(function(){ r(resp(o)); }, DELAY); }); };
+      if (u.indexOf('portal-edge') >= 0) {
+        var pth = new URL(u).pathname; window.__calls.push('EDGE ' + pth);
+        if (pth === '/portal/auth') return Promise.resolve(respH({ ok: true, token: 'tok', exp: Math.floor(Date.now() / 1000) + 3600 }));
+        if (pth === '/portal/maint') return Promise.resolve(respH({ on: false }));
+        if (pth === '/portal/perf') return Promise.resolve(respH({ ok: true }));
+        if (pth === '/portal/home') return Promise.resolve(respH({ ok: false, error: 'use_gas' }, 409, { 'x-edge-home': 'use-gas' })); // 「今日」は GAS の homerest へ（Worker の中身はここでは作らない）
+        var bd = {}; try { bd = JSON.parse((init && init.body) || '{}'); } catch (e) {}
+        if (pth === '/portal/rget') {
+          var q2 = new URLSearchParams(String(bd.q || '').replace(/^[?]/, ''));
+          var key2 = [LIFF, q2.get('tab') || '', q2.get('viewAs') || '', q2.get('pv') || ''].join('|');
+          window.__calls.push('GET ' + (q2.get('tab') || '(なし)'));
+          var g2 = A.get[key2]; if (!g2) { window.__miss.push(key2); g2 = { ok: false, error: 'nofixture' }; }
+          return Promise.resolve(respH(g2, 200, { 'x-edge-relay': 'sent' }));
+        }
+        if (pth === '/portal/relay') {
+          window.__calls.push('POST ' + bd.action);
+          var p2 = A.post[LIFF + '|' + bd.action]; if (!p2) { window.__miss.push(LIFF + '|' + bd.action); p2 = { ok: false, error: 'nofixture' }; }
+          return Promise.resolve(respH(p2, 200, { 'x-edge-relay': 'sent' }));
+        }
+        return Promise.resolve(respH({ ok: false }, 404));
+      }
       if (u.indexOf('action=portalMaintenance') >= 0) return Promise.resolve(resp({ on: false }));
       if (u.indexOf('script.google.com') >= 0) {
         var method = String((init && init.method) || 'GET').toUpperCase();
@@ -103,7 +129,9 @@ async function openPage(who, size, opts = {}) {
   // ⚠️開発の入口（#u=）は読み込みの途中で loadPortal を同期で呼ぶ＝その時点では後ろの var（HOME_CACHE_VER・contentTargetId）がまだ入っておらず、
   //   最初の1回の答えは「相手が替わった」として捨てられる（前の版も同じ・LIFF の本番の道は非同期なので起きない）。
   //   ⭐本番の道（LIFF の後に loadPortal）と同じ順にするため、読み終えてからもう一度 loadPortal() を呼ぶ。
-  const nav = async () => { await s('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/portal.html?v=' + Date.now() + '#u=' + who }); await sleep(1200); await s('Runtime.evaluate', { expression: 'loadPortal(); 1' }); await sleep(opts.wait || 2600); };
+  const nav = opts.liff
+    ? async () => { await s('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/portal.html?v=' + Date.now() }); await sleep(opts.wait || 4200); } // LIFF の道＝読み終えた後に非同期で loadPortal（本番と同じ）
+    : async () => { await s('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/portal.html?v=' + Date.now() + '#u=' + who }); await sleep(1200); await s('Runtime.evaluate', { expression: 'loadPortal(); 1' }); await sleep(opts.wait || 2600); };
   await nav();
   const ev = async (expr) => { const r = await s('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception && r.exceptionDetails.exception.description)); return r.result.value; };
   const shot = async (name) => { const r = await s('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); const p = path.join(OUT, name + '.png'); fs.writeFileSync(p, Buffer.from(r.data, 'base64')); return p; };
@@ -147,6 +175,7 @@ try {
     ok(st.tab === 'home' && st.kuro === true, label + '：開いたら黒服のホーム', JSON.stringify({ tab: st.tab, kuro: st.kuro, html: st.html }));
     ok(JSON.stringify(btns(st)) === JSON.stringify(KURO_MENU), label + '：メニューはお知らせ・シフト提出・給与明細・スキルテストの4つだけ（' + st.menuBtns.join('／') + '）', JSON.stringify(st.menuBtns));
     ok(/12月の特別ボーナス/.test(st.text), label + '：ホームに12月の特別ボーナスのカード（5つ目）', st.text.slice(0, 200));
+    ok(/次の出勤/.test(st.text) && /18:00/.test(st.text), label + '：ホームに次の出勤のカード（シフトの情報）', st.text.slice(0, 200));
     ok(!NOT_FOR_KURO.test(st.text), label + '：ホームに予約・空席・呼び出し・成績などの文字が無い', (st.text.match(NOT_FOR_KURO) || [''])[0] + ' / ' + st.text.slice(0, 200));
     ok(/テスト全員あての知らせ/.test(st.text), label + '：未読のお知らせ（全員あて）がホームに出る', st.text.slice(0, 200));
     const tabs = tabsOf(st.calls);
@@ -208,6 +237,23 @@ try {
     const st2 = await P.ev(STATE);
     ok(st2.home.every((h) => /^portalHome:v8e?:/.test(h.k)), '答えが届いて覚え直したら、前の版の覚え（v7）は消える', JSON.stringify(st2.home.map((h) => h.k)));
     await P.close();
+  }
+
+  // 本番の道（LIFF → Worker の入口 portal-edge）：#u= を使わない。黒服は Worker の「今日」（/portal/home）を呼ばない（edgeKick_ の黒服の判定）
+  if (SIDE === 'after') {
+    for (const who of ['KURO', 'CAST']) {
+      const P = await openPage(who, 'ipadL', { liff: who });
+      const st = await P.ev(STATE);
+      const edge = st.calls.filter((c) => /^EDGE /.test(c));
+      ok(edge.indexOf('EDGE /portal/auth') >= 0 && st.calls.some((c) => /^GET homelite/.test(c)), who + '（Worker の道）：Worker の入口で本人確認し、ホームを Worker 経由で取った', st.calls.join(' / '));
+      if (who === 'KURO') {
+        ok(st.tab === 'home' && st.kuro === true && edge.indexOf('EDGE /portal/home') < 0, '黒服社員（Worker の道）：Worker の「今日」（/portal/home）を呼ばない・黒服のホーム', st.calls.join(' / '));
+        ok(tabsOf(st.calls).every((t) => SHIFT_TABS.indexOf(t) >= 0) && st.miss.length === 0, '黒服社員（Worker の道）：頼んだ口は許した口だけ', st.calls.join(' / '));
+      } else {
+        ok(edge.indexOf('EDGE /portal/home') >= 0 && st.tab === 'home' && st.kuro !== true && st.menu === true, 'キャスト（Worker の道）：今までどおり Worker の「今日」を呼ぶ（この道を本当に通った確かめ）', st.calls.join(' / '));
+      }
+      await P.close();
+    }
   }
 
   for (const who of ['CAST', 'CASTKURO']) {
