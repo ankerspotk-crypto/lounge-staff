@@ -7607,6 +7607,19 @@ function loadShiftMgmt() {
     .catch(function(e) { setContent('<div class="err">通信エラー</div>'); });
 }
 
+/* 全員シフトの見出し 'M/D'（年なし）→ 年つきの日付（曜日を出す元）。2026-12-04 qa：年をまたぐと曜日が1日ずれていた
+   （⛔旧＝いつも「今年」で計算＝12/28 に見た 1/1 が去年の 1/1（木）になる。正しくは来年の 1/1（金））。
+   ⭐決まりは GAS の tobanMdYmd_（tobanplan.js）と同じ＝今日の15日前より前の月日なら来年。読めない形は無効な日付（曜日を出さない＝今までどおり） */
+function smgmtMdDate_(md, now) {
+  var m = String(md == null ? '' : md).trim().match(/^(\d{1,2})\/(\d{1,2})$/);
+  var n = now || new Date();
+  if (!m) return new Date(NaN);
+  var mm = Number(m[1]), dd = Number(m[2]), y = n.getFullYear();
+  var cut = new Date(n.getTime()); cut.setHours(0, 0, 0, 0); cut.setDate(cut.getDate() - 15);
+  if (new Date(y, mm - 1, dd) < cut) y += 1;
+  return new Date(y, mm - 1, dd);
+}
+
 function smgmtNavWeek(delta) {
   var headers = smgmtData ? smgmtData.headers : [];
   smgmtViewStart = Math.max(0, Math.min(headers.length - 1, smgmtViewStart + delta * 7));
@@ -7642,7 +7655,7 @@ function renderShiftMgmt() {
   // 日付範囲ラベル
   var fmtH = function(h) {
     var p = h.split('/'), m = parseInt(p[0]), d = parseInt(p[1]);
-    return m + '月' + d + '日（' + DOW_JA[new Date(today.getFullYear(), m-1, d).getDay()] + '）';
+    return m + '月' + d + '日（' + DOW_JA[smgmtMdDate_(h, today).getDay()] + '）';
   };
   var rangeLabel = viewHeaders.length
     ? fmtH(viewHeaders[0]) + ' 〜 ' + fmtH(viewHeaders[viewHeaders.length-1])
@@ -7679,7 +7692,7 @@ function renderShiftMgmt() {
     var d = parts.length === 2 ? parseInt(parts[1]) : 0;
     var m = parts.length === 2 ? parseInt(parts[0]) : 0;
     var isToday = h === todayStr;
-    var dow = d && m ? new Date(today.getFullYear(), m-1, d).getDay() : -1;
+    var dow = d && m ? smgmtMdDate_(h, today).getDay() : -1;
     var cls = isToday ? 'today' : (dow === 0 ? 'sun' : dow === 6 ? 'sat' : '');
     thead += '<th class="smgmt-day-head ' + cls + '">' + d + '<br><span style="font-size:9px">' + (dow >= 0 ? DOW_JA[dow] : '') + '</span></th>';
   });
@@ -7777,7 +7790,7 @@ function renderShiftMgmtDay() {
   smgmtDayIdx = Math.max(0, Math.min(Math.max(0, headers.length - 1), smgmtDayIdx));
   var day = headers[smgmtDayIdx] || todayStr;
   var pp = String(day).split('/'), mo = parseInt(pp[0]), dd = parseInt(pp[1]);
-  var dow = (mo && dd) ? DOW_JA[new Date(today.getFullYear(), mo-1, dd).getDay()] : '';
+  var dow = (mo && dd) ? DOW_JA[smgmtMdDate_(day, today).getDay()] : '';
   var dateLabel = mo + '月' + dd + '日（' + dow + '）';
   var canPrev = smgmtDayIdx > 0, canNext = smgmtDayIdx < headers.length - 1;
 
@@ -7819,7 +7832,7 @@ function renderShiftMgmtDay() {
     + '<button class="smgmt-nav-btn" onclick="smgmtNavDay(1)"' + (canNext?'':' disabled style="opacity:.3"') + '>▶</button>'
     + '</div>'
     // 🕘 開店準備（19時〜）に入れる人＝日付の下のカード（答えが無い日・届く前は空。届いたら smgmtOpenPrepPaint_ が塗る）
-    + '<div id="smgmt-op-day" data-md="' + esc(day) + '">' + smgmtOpenPrepDayHtml_(day) + '</div>'
+    + '<div id="smgmt-op-day" data-md="' + esc(day).replace(/"/g, '&quot;') + '">' + smgmtOpenPrepDayHtml_(day) + '</div>'
     + '<div style="margin-top:14px">' + listHtml + '</div>'
     + smgmtActionsHtml_()
     + '</div>'

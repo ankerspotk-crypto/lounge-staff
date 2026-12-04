@@ -85,12 +85,12 @@ ws.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); if (m.me
 const cdp = (method, params = {}, sessionId) => new Promise((res, rej) => { const id = ++seq; waiting.set(id, { res, rej }); ws.send(JSON.stringify(Object.assign({ id, method, params }, sessionId ? { sessionId } : {}))); });
 
 function mockSource(o) {
-  const NOW = Date.parse('2026-12-04T20:00:00+09:00');
+  const NOW = Date.parse(o.now || '2026-12-04T20:00:00+09:00');
   return `(function(){
     var RD = Date, OFF = ${NOW} - RD.now();
     function FD(){ if (!(this instanceof FD)) return new RD(RD.now() + OFF).toString(); var a = Array.prototype.slice.call(arguments); return a.length ? new (Function.prototype.bind.apply(RD, [null].concat(a)))() : new RD(RD.now() + OFF); }
     FD.prototype = RD.prototype; FD.now = function(){ return RD.now() + OFF; }; FD.parse = RD.parse; FD.UTC = RD.UTC; window.Date = FD;
-    var KF = ${JSON.stringify(KF)}, SM = ${JSON.stringify(o.shiftMgmt)}, OP = ${JSON.stringify(o.op)}, OPDELAY = ${Number(o.opDelay || 0)}, LIFF = ${JSON.stringify(o.liff || '')};
+    var KF = ${JSON.stringify(KF)}, SM = ${JSON.stringify(o.shiftMgmt)}, OP = ${JSON.stringify(o.op)}, OPDELAY = ${Number(o.opDelay || 0)}, OPQ = ${JSON.stringify(o.opQ || [])}, LIFF = ${JSON.stringify(o.liff || '')};
     window.__calls = []; window.__miss = []; window.__opCount = 0;
     function resp(x, h){ return new Response(JSON.stringify(x), { status: 200, headers: Object.assign({ 'content-type': 'application/json' }, h || {}) }); }
     if (LIFF) window.liff = { init: function(){ return Promise.resolve(); }, isLoggedIn: function(){ return true; }, isInClient: function(){ return true; },
@@ -101,7 +101,8 @@ function mockSource(o) {
       if (tab === 'shiftMgmt') return Promise.resolve(resp(SM, hdr));
       if (tab === 'openprep') {
         window.__opCount++;
-        return new Promise(function(r, j){ setTimeout(function(){ if (OP.net) j(new TypeError('Failed to fetch')); else r(resp(OP.body, hdr)); }, OPDELAY); });
+        var one = OPQ.length ? OPQ.shift() : { body: OP.body, net: OP.net, delay: OPDELAY };   // 順番に使う答え（古い答え→新しい答えの場面）
+        return new Promise(function(r, j){ setTimeout(function(){ if (one.net) j(new TypeError('Failed to fetch')); else r(resp(one.body, hdr)); }, one.delay || 0); });
       }
       var key = [uid, tab, q.get('viewAs') || '', q.get('pv') || ''].join('|');
       var g = KF[key]; if (!g) { window.__miss.push(key); g = { ok: false, error: 'nofixture' }; }
@@ -141,7 +142,7 @@ async function openPage(who, size, o = {}) {
   await s('Page.enable'); await s('Runtime.enable'); await s('Network.enable');
   await s('Network.setBlockedURLs', { urls: ['*script.google.com*', '*portal-edge*', '*workers.dev*', '*line-scdn.net*', '*line.me*', '*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
   await s('Emulation.setDeviceMetricsOverride', SIZES[size]);
-  const opt = { shiftMgmt: shiftMgmtAnswer(o.mode === 'long'), op: opFor(o.mode || 'ok'), opDelay: o.opDelay || 0, liff: o.liff };
+  const opt = { shiftMgmt: o.shiftMgmt || shiftMgmtAnswer(o.mode === 'long'), op: o.op || opFor(o.mode || 'ok'), opDelay: o.opDelay || 0, opQ: o.opQ, now: o.now, liff: o.liff };
   await s('Page.addScriptToEvaluateOnNewDocument', { source: mockSource(opt) });
   const nav = o.liff
     ? async () => { await s('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/portal.html?v=' + Date.now() }); await sleep(4200); }
@@ -177,6 +178,12 @@ const ST = `(function(){
     sheetOpen: !!(sheet && sheet.classList.contains('open')), calls: window.__calls.slice(), miss: window.__miss.slice(), opCount: window.__opCount, over: over,
     hasOpDom: !!document.querySelector('[id^="smgmt-op-"]'), view: (typeof smgmtViewMode !== 'undefined') ? smgmtViewMode : '' };
 })()`;
+// 年またぎの世界（12/28 20:00 に見る・見出し 12/1〜1/10）
+const YEARWRAP = (() => {
+  const headers = []; for (let d = 1; d <= 31; d++) headers.push('12/' + d); for (let d = 1; d <= 10; d++) headers.push('1/' + d);
+  const cell = {}; headers.forEach((h) => { cell[h] = '20:00-24:00'; });
+  return { now: '2026-12-28T20:00:00+09:00', shiftMgmt: { ok: true, name: '管理者', isAdmin: true, shiftData: { headers, rows: [{ name: 'はなこ', role: 'キャスト', cells: cell, pending: {} }] } }, op: { body: { ok: false, error: 'x' } } };
+})();
 const openMgmt = async (P, wait) => { await P.ev("switchTab('shiftmgmt'); 1"); await sleep(wait || 700); };
 const goDay = async (P, md) => { await P.ev("(function(){ smgmtViewMode='day'; var i = smgmtData.headers.indexOf(" + JSON.stringify(md) + "); smgmtDayIdx = i; renderShiftMgmt(); return 1; })()"); await sleep(150); };
 const goWeek = async (P) => { await P.ev("smgmtSetView('week'); 1"); await sleep(200); };
@@ -197,6 +204,13 @@ try {
       }
     }
     await P.close();
+    // 前の版の年またぎ（直す前の不具合の確かめ：12/28 に見た 1/1 が去年の曜日＝（木）になっていた）
+    const Y = await openPage('ADMIN', 'phone', YEARWRAP);
+    await openMgmt(Y); await goDay(Y, '1/1');
+    const yt = await Y.ev("document.getElementById('content').innerText");
+    ok(/1月1日（木）/.test(yt), '前の版：年をまたぐと 1/1 が（木）＝1日ずれていた（直す前の不具合の確かめ）', yt.slice(0, 160));
+    if (SHOTS) { await Y.shot('before_yearwrap_day_1-1_phone'); await goWeek(Y); await Y.shot('before_yearwrap_week_phone', true); }
+    await Y.close();
   } else {
     // 1) 口がある（本物の答え）
     {
@@ -287,6 +301,52 @@ try {
         ok(hid === 'ok', '長い名前（' + sz + '・週表示）：いちばん下まで送ると最後の行が下の固定の帯に隠れない', hid);
         if (SHOTS) await P.shot('after_long_week_' + sz, true);
       }
+      await P.close();
+    }
+    // 7) 古い答え：遅い古い答え → 開き直し（速い新しい答え）の順で届いても、古い答えで上書きしない（smgmtOpenPrepSeq）
+    {
+      const OLD = opAnswer('ok'); OLD.days.forEach((d) => { if (d.md === '12/4') { d.people = []; d.n = 0; } });
+      const P = await openPage('ADMIN', 'ipadL', { opQ: [{ delay: 2500, body: OLD }, { delay: 100, body: opAnswer('ok') }] });
+      await openMgmt(P, 300);
+      await P.ev('loadShiftMgmt(); 1'); await sleep(600);
+      let st = await P.ev(ST);
+      ok(/1人/.test(st.card) && /はなこ🕘/.test(st.card), '古い答え：開き直しの速い新しい答え（12/4＝1人 はなこ🕘）が先に出る', st.card);
+      await sleep(2600); st = await P.ev(ST);
+      ok(st.opCount === 2 && /1人/.test(st.card) && !/0人/.test(st.card), '古い答え：後から届いた古い答え（12/4＝⚠️0人）で上書きしない', st.card);
+      await P.close();
+    }
+    // 8) 名前・日付・曜日に HTML を入れても効かない（esc）
+    {
+      const X = '<img src=x onerror="window.__xss=1">';
+      const op = opAnswer('ok');
+      op.days.forEach((d) => { if (d.md === '12/5') d.people.push({ name: X, open: true, admin: true }); if (d.md === '12/9') d.dow = X; });
+      op.days.push({ date: '2026-12-13', md: '12/13' + X, dow: '日', off: false, n: 0, people: [] });   // 見出しと合わない md（描かない）
+      const P = await openPage('ADMIN', 'ipadL', { op: { body: op } });
+      await openMgmt(P);
+      await goDay(P, '12/5'); let st = await P.ev(ST);
+      const imgs = async () => P.ev("document.querySelectorAll('[id^=\"smgmt-op-\"] img').length");
+      ok(st.card.indexOf(X) >= 0 && (await imgs()) === 0, 'HTML の名前（12/5 日ごと）：文字のまま出す・img の要素ができない', st.card);
+      await goDay(P, '12/9'); await goWeek(P); st = await P.ev(ST);
+      ok(st.lines.some((l) => l.indexOf(X) >= 0) && (await imgs()) === 0, 'HTML の名前・曜日（週表示の名前の欄）：文字のまま出す・img の要素ができない', JSON.stringify(st.lines));
+      await sleep(300);
+      ok((await P.ev('window.__xss === undefined')) === true, 'HTML を入れても onerror が動かない（window.__xss が無い）');
+      await P.close();
+    }
+    // 9) 年をまたぐ：12/28 に見た 1/1＝金・1/2＝土（GAS の tobanMdYmd_ と同じ決まり＝今日の15日前より前の月日なら来年）
+    {
+      const P = await openPage('ADMIN', 'phone', YEARWRAP);
+      await openMgmt(P);
+      await goDay(P, '1/1'); let t = await P.ev("document.getElementById('content').innerText");
+      ok(/1月1日（金）/.test(t), '年またぎ（12/28 に見る）：日ごとの 1/1 は（金）', t.slice(0, 200));
+      await goDay(P, '1/2'); t = await P.ev("document.getElementById('content').innerText");
+      ok(/1月2日（土）/.test(t), '年またぎ：日ごとの 1/2 は（土）', t.slice(0, 200));
+      await goDay(P, '12/28'); t = await P.ev("document.getElementById('content').innerText");
+      ok(/12月28日（月）/.test(t), '年またぎ：今年の 12/28 は（月）のまま', t.slice(0, 200));
+      await goWeek(P);
+      const w = await P.ev("(function(){ var o = {}; document.querySelectorAll('.smgmt-day-head').forEach(function(th){ var t = th.innerText.replace(/\\s+/g, ' ').trim(); o[t.split(' ')[0]] = t + '|' + th.className; }); return { o: o, label: (document.querySelector('.smgmt-month-label') || {}).innerText || '' }; })()");
+      ok(/^1 金\|/.test(w.o['1'] || '') && /^2 土\|.*sat/.test(w.o['2'] || '') && /^3 日\|.*sun/.test(w.o['3'] || '') && /^28 月/.test(w.o['28'] || ''), '年またぎ：週表示の見出し 12/28（月）〜 1/1（金）・1/2（土・土曜の色）・1/3（日・日曜の色）', JSON.stringify(w.o));
+      ok(/12月28日（月） 〜 1月3日（日）/.test(w.label), '年またぎ：週の範囲の文字「12月28日（月） 〜 1月3日（日）」', w.label);
+      if (SHOTS) { await P.shot('after_yearwrap_week_phone', true); await goDay(P, '1/1'); await P.shot('after_yearwrap_day_1-1_phone'); }
       await P.close();
     }
     // 5) 黒服・キャスト・👤キャスト表示では出さない／取りに行かない
