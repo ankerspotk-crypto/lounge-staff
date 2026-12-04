@@ -4,7 +4,11 @@
      node tests/portalopenprep/browser.mjs --html <portal.html> --kurofix <GAS の答え JSON> --side after|before --out <写真のフォルダ> [--shots]
    ・--kurofix は lounge-ops の `node tests/kuroportal/fixtures.js <出力>` が書く「本物の GAS の入口を偽のシートで走らせた答え」（ホーム・名簿の答えに使う）。
    ・tab=openprep の答えは tests/portalopenprep/openprep_real.json＝lounge-ops tests/csnopen の偽の世界（adminWorld）で
-     本物の csnOpenPrepPortal_('62') を走らせた答え（架空の名前・12/4〜12/12・🕘👑・⚠️0人・休を含む）。長い名前の場面だけ名前を1つ差し替える。
+     本物の csnOpenPrepPortal_('62') を走らせた答え（架空の名前・12/4〜12/12・🕘・admin:true・0人・休を含む）。長い名前の場面だけ名前を1つ差し替える。
+     ⚠️これは @1115 の答え（管理者が入り people[].admin がある）＝「来ても画面は👑を出さない・人を選ばない」を見るための古い答え。
+   ・tests/portalopenprep/openprep_1117.json＝同じ偽の世界で GAS @1117（clasp pull --versionNumber 1117 のファイルそのまま）の
+     csnOpenPrepPortal_('62') と LINE の一覧の文面 csnOpenPrepText_ を走らせた答え＝今の本番の形（管理者なし・admin の項目なし）。
+     画面の名前の欄の各行が LINE の一覧の行と1文字も違わないことを見る（10番）。
    ・tab=shiftMgmt の答えはここで作る（全員シフトの表＝見出し 'M/D'・この試験の焦点ではない）。
    ・時計は 2026-12-04 20:00（日本時間）に固定（答えの日付と合わせる）。
    ⛔外へは1本も出さない：本番の GAS・Worker・LINE の SDK は Chrome の側で塞ぐ（Network.setBlockedURLs）。Chrome は終わりに必ず止める。
@@ -24,6 +28,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KF = JSON.parse(fs.readFileSync(FIX, 'utf8')).after.get;   // ホーム・名簿の答え（黒服5つの後の GAS）
 const OP_REAL = JSON.parse(fs.readFileSync(path.join(HERE, 'openprep_real.json'), 'utf8'));
+const OP1117 = JSON.parse(fs.readFileSync(path.join(HERE, 'openprep_1117.json'), 'utf8'));   // { portal: GAS @1117 の答え, text: 同じ世界の LINE の一覧の文面 }
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SIZES = { ipadL: { width: 1180, height: 820, deviceScaleFactor: 2, mobile: true }, ipadP: { width: 820, height: 1180, deviceScaleFactor: 2, mobile: true }, phone: { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }, pc: { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false } };
 const LONG = 'とてもながいげんじなのキャストさんたいけんにゅうてんABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -173,7 +178,7 @@ const ST = `(function(){
     if (br.right > window.innerWidth + 1) over.push('box ' + box.className + ' right ' + br.right);
     Array.prototype.forEach.call(box.querySelectorAll('*'), function(el){ var r = el.getBoundingClientRect(); if (r.width && (r.right > br.right + 1 || r.left < br.left - 1)) over.push(el.className + ' ' + Math.round(r.left) + '-' + Math.round(r.right) + ' in ' + Math.round(br.left) + '-' + Math.round(br.right)); });
   });
-  return { tab: currentTab, text: c ? c.innerText : '', card: card ? card.innerText.replace(/\\s+/g, ' ').trim() : '', cardCls: card ? card.className : '',
+  return { tab: currentTab, text: c ? c.innerText : '', card: card ? card.innerText.replace(/\\s+/g, ' ').trim() : '', cardText: card && card.querySelector('.smgmt-op-text') ? card.querySelector('.smgmt-op-text').innerText.trim() : '', cardCls: card ? card.className : '',
     rowShown: !!(row && row.style.display !== 'none' && row.offsetParent), cells: cells, listShown: !!(list && list.style.display !== 'none'), lines: lines,
     sheetOpen: !!(sheet && sheet.classList.contains('open')), calls: window.__calls.slice(), miss: window.__miss.slice(), opCount: window.__opCount, over: over,
     hasOpDom: !!document.querySelector('[id^="smgmt-op-"]'), view: (typeof smgmtViewMode !== 'undefined') ? smgmtViewMode : '' };
@@ -219,16 +224,16 @@ try {
       let st = await P.ev(ST);
       ok(st.tab === 'shiftmgmt' && st.calls.some((c) => c === 'GET openprep days=62') && st.calls.some((c) => c === 'GET shiftMgmt'), '管理者：全員シフトを開くと shiftMgmt と openprep（days=62）を取りに行く', st.calls.join(' / '));
       ok(st.miss.length === 0, '答えの表に無い依頼をしていない', st.miss.join(' / '));
-      ok(st.view === 'day' && /開店準備（19時〜）に入れる人/.test(st.card) && /1人/.test(st.card) && /はなこ🕘/.test(st.card), '📋日ごと（今日 12/4）：カード「1人・はなこ🕘」', st.card);
+      ok(st.view === 'day' && /開店準備（19時〜）に入れる人/.test(st.card) && st.cardText === 'はなこ🕘' && !/\d人/.test(st.card), '📋日ごと（今日 12/4）：カードは名前だけ「はなこ🕘」（「◯人」を出さない）', st.card);
       await goDay(P, '12/5'); st = await P.ev(ST);
-      ok(/2人/.test(st.card) && /おーなー🕘👑/.test(st.card) && /はなこ(?!🕘)/.test(st.card) && /🕘＝開店当番/.test(st.card) && /👑＝管理者/.test(st.card), '12/5：2人・おーなー🕘👑（当番＋管理者）・はなこ・印の説明', st.card);
+      ok(st.cardText === 'おーなー🕘・はなこ' && !/\d人/.test(st.card) && /🕘＝開店当番/.test(st.card) && !/👑|管理者/.test(st.card), '12/5：「おーなー🕘・はなこ」（GAS の並び・当番が先）・🕘の説明だけ（答えに admin:true が来ても👑・管理者の説明を出さない）', st.card);
       ok(st.card.indexOf('おーなー') < st.card.indexOf('はなこ'), '12/5：GAS の並び（当番が先）のまま', st.card);
       await goDay(P, '12/6'); st = await P.ev(ST);
-      ok(/休/.test(st.card) && /op-off/.test(st.cardCls) && !/人/.test(st.card.replace('入れる人', '')), '12/6（日）：休（人数・名前を出さない）', st.card);
+      ok(st.cardText === '休み' && /op-off/.test(st.cardCls) && !/人/.test(st.card.replace('入れる人', '')), '12/6（日）：「休み」（人数・名前を出さない）', st.card);
       await goDay(P, '12/8'); st = await P.ev(ST);
-      ok(/2人/.test(st.card) && /おーなー👑/.test(st.card) && /てんちょう👑/.test(st.card) && !/🕘＝/.test(st.card), '12/8：管理者2人（✓なし）＝おーなー👑・てんちょう👑・🕘の説明は出さない', st.card);
+      ok(st.cardText === 'おーなー・てんちょう' && !/🕘＝|👑/.test(st.card), '12/8：答えに admin:true の2人が来ても👑を付けない（「おーなー・てんちょう」＝出す人は GAS が決める）・🕘の説明も出さない', st.card);
       await goDay(P, '12/9'); st = await P.ev(ST);
-      ok(/⚠️ 0人/.test(st.card) && /op-warn/.test(st.cardCls), '12/9：⚠️ 0人（警告の色）', st.card);
+      ok(st.cardText === '⚠️ だれもいない' && /op-warn/.test(st.cardCls), '12/9：「⚠️ だれもいない」（警告の色）', st.card);
       await goDay(P, '12/13'); st = await P.ev(ST);
       ok(st.card === '', '12/13（GAS の一覧の外＝シフト表の最後の出勤日より先）：カードを出さない', st.card);
       await goDay(P, '12/3'); st = await P.ev(ST);
@@ -236,8 +241,10 @@ try {
       if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.nav(); await openMgmt(P); for (const md of ['12/5', '12/6', '12/9']) { await goDay(P, md); await P.shot('after_day_' + md.replace('/', '-') + '_' + sz); } }
       await P.s('Emulation.setDeviceMetricsOverride', SIZES.ipadL);
       await goWeek(P); st = await P.ev(ST);
-      ok(st.rowShown && JSON.stringify(st.cells) === JSON.stringify(['🕘準備', '1', '2👑', '休', '2', '2👑', '⚠️0', '⚠️0']), '🗓週表示（12/4〜12/10）：人数の下に「🕘準備」の行＝1・2👑・休・2・2👑・⚠️0・⚠️0', JSON.stringify(st.cells));
-      ok(st.listShown && st.lines.length === 7 && /^12\/5（土） 2人：おーなー🕘👑・はなこ$/.test(st.lines[1]) && /^12\/6（日） 休$/.test(st.lines[2]) && /^12\/9（水） ⚠️ 0人$/.test(st.lines[5]), '🗓週表示：表の下に7日の名前（12/5 2人：おーなー🕘👑・はなこ／12/6 休／12/9 ⚠️ 0人）', JSON.stringify(st.lines));
+      ok(st.rowShown && JSON.stringify(st.cells) === JSON.stringify(['🕘準備\n（人数）', '1', '2', '休', '2', '2', '⚠️0', '⚠️0']), '🗓週表示（12/4〜12/10）：人数の下に「🕘準備（人数）」の行＝マスは数字だけ 1・2・休・2・2・⚠️0・⚠️0（👑なし）', JSON.stringify(st.cells));
+      const head = await P.ev("(function(){ var td = document.querySelector('#smgmt-op-row td.smgmt-name-col'); return td.scrollWidth <= td.clientWidth + 1 ? 'ok' : ('cut ' + td.scrollWidth + '>' + td.clientWidth); })()");
+      ok(head === 'ok', '🗓週表示：見出し「🕘準備（人数）」が名前の列の幅に収まる（…で切れない）', head);
+      ok(st.listShown && st.lines.length === 7 && st.lines[0] === '12/4（金） はなこ🕘' && st.lines[1] === '12/5（土） おーなー🕘・はなこ' && st.lines[2] === '12/6（日） 休み' && st.lines[4] === '12/8（火） おーなー・てんちょう' && st.lines[5] === '12/9（水） ⚠️ だれもいない' && !st.lines.some((l) => /\d人|👑/.test(l)) && !/👑|管理者/.test(await P.ev("document.getElementById('smgmt-op-list').innerText")), '🗓週表示：表の下に7日の名前＝名前だけ（12/5 おーなー🕘・はなこ／12/6 休み／12/8 おーなー・てんちょう／12/9 ⚠️ だれもいない・「◯人」も👑も無い）', JSON.stringify(st.lines));
       const rowPos = await P.ev("(function(){ var t = document.querySelector('.smgmt-total-row'), r = document.getElementById('smgmt-op-row'); return t && r && t.nextElementSibling === r; })()");
       ok(rowPos === true, '🗓週表示：開店準備の行は 👥人数 のすぐ下（日の見出しの下）');
       await P.ev('smgmtNavWeek(1); 1'); await sleep(200); st = await P.ev(ST);
@@ -264,7 +271,7 @@ try {
       await P.ev("openShiftEdit('はなこ','12/4','20:00-24:00'); 1");
       await sleep(2800);
       st = await P.ev(ST);
-      ok(st.sheetOpen && /1人/.test(st.card) && /はなこ🕘/.test(st.card), '遅れて届いた：編集シートは開いたまま・カードだけ塗られる', JSON.stringify({ open: st.sheetOpen, card: st.card }));
+      ok(st.sheetOpen && st.cardText === 'はなこ🕘', '遅れて届いた：編集シートは開いたまま・カードだけ塗られる', JSON.stringify({ open: st.sheetOpen, card: st.card }));
       await P.ev('closeShiftEdit(); 1');
       // 週表示で届く場合（横の送り位置を崩さない）
       await P.nav(); await openMgmt(P, 300); await goWeek(P); await P.ev('smgmtNavWeek(1); 1'); await sleep(100);
@@ -292,7 +299,7 @@ try {
       for (const sz of Object.keys(SIZES)) {
         await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.nav(); await openMgmt(P);
         await goDay(P, '12/5'); let st = await P.ev(ST);
-        ok(st.card.indexOf(LONG + '🕘👑') >= 0 && st.over.length === 0, '長い名前（' + sz + '・12/5 日ごと）：名前は省かず折り返す・はみ出し0', st.over.join(' / '));
+        ok(st.card.indexOf(LONG + '🕘') >= 0 && !/👑/.test(st.card) && st.over.length === 0, '長い名前（' + sz + '・12/5 日ごと）：名前は省かず折り返す・はみ出し0', st.over.join(' / '));
         if (SHOTS) await P.shot('after_long_day_12-5_' + sz, true);
         await goWeek(P); st = await P.ev(ST);
         ok(st.lines.some((l) => l.indexOf(LONG) >= 0) && st.over.length === 0, '長い名前（' + sz + '・週表示の名前の欄）：はみ出し0（ページの横スクロールなし）', st.over.join(' / '));
@@ -310,9 +317,9 @@ try {
       await openMgmt(P, 300);
       await P.ev('loadShiftMgmt(); 1'); await sleep(600);
       let st = await P.ev(ST);
-      ok(/1人/.test(st.card) && /はなこ🕘/.test(st.card), '古い答え：開き直しの速い新しい答え（12/4＝1人 はなこ🕘）が先に出る', st.card);
+      ok(st.cardText === 'はなこ🕘', '古い答え：開き直しの速い新しい答え（12/4＝はなこ🕘）が先に出る', st.card);
       await sleep(2600); st = await P.ev(ST);
-      ok(st.opCount === 2 && /1人/.test(st.card) && !/0人/.test(st.card), '古い答え：後から届いた古い答え（12/4＝⚠️0人）で上書きしない', st.card);
+      ok(st.opCount === 2 && st.cardText === 'はなこ🕘', '古い答え：後から届いた古い答え（12/4＝⚠️ だれもいない）で上書きしない', st.card);
       await P.close();
     }
     // 8) 名前・日付・曜日に HTML を入れても効かない（esc）
@@ -368,12 +375,42 @@ try {
       ok(st.opCount === 0 && st.card === '', '管理者の👤キャスト表示中：loadShiftMgmt を呼んでも openprep を取りに行かない・出さない', st.calls.join(' / '));
       await P.close();
     }
+    // 10) GAS @1117 の本物の答え（管理者なし）：画面の書き方が LINE の一覧（csnOpenPrepText_）と1文字も違わない
+    {
+      const lineRows = OP1117.text.split('\n').filter((l) => /^\d{1,2}\/\d{1,2}（/.test(l));   // 「12/4（金） はなこ🕘」…
+      const lineOf = (md) => lineRows.filter((l) => l.indexOf(md + '（') === 0)[0];
+      ok(lineRows.length === 9 && OP1117.portal.days.every((d) => d.people.every((p) => JSON.stringify(Object.keys(p)) === '["name","open"]')), '@1117 の答えの前提：9日・人の項目は name・open だけ（admin なし）', JSON.stringify(lineRows));
+      const P = await openPage('ADMIN', 'ipadL', { op: { body: OP1117.portal } });
+      await openMgmt(P);
+      const dayBad = [];
+      for (const md of ['12/4', '12/5', '12/6', '12/7', '12/8', '12/11']) {
+        await goDay(P, md); const st = await P.ev(ST);
+        const want = lineOf(md).replace(/^\S+ /, '');   // 日付の後ろ＝名前の部分
+        if (st.cardText !== want || /\d人|👑/.test(st.card)) dayBad.push(md + ' 画面「' + st.cardText + '」 LINE「' + want + '」');
+      }
+      ok(dayBad.length === 0, '@1117・📋日ごと：カードの名前の部分が LINE の一覧と同じ（はなこ🕘／はなこ／休み／はなこ🕘・つきこ／⚠️ だれもいない／つきこ）', dayBad.join(' / '));
+      await goDay(P, '12/5'); let st = await P.ev(ST);
+      ok(!/🕘＝/.test(st.card), '@1117・12/5（🕘の人がいない日）：🕘の説明を出さない（LINE と同じ）', st.card);
+      await goDay(P, '12/7'); st = await P.ev(ST);
+      ok(/🕘＝開店当番に決めた人/.test(st.card), '@1117・12/7：🕘の説明は LINE と同じ「🕘＝開店当番に決めた人」', st.card);
+      await goWeek(P); st = await P.ev(ST);
+      ok(JSON.stringify(st.lines) === JSON.stringify(lineRows.slice(0, 7)), '@1117・🗓週表示（12/4〜12/10）：名前の欄の7行が LINE の一覧の行と1文字も違わない', JSON.stringify({ screen: st.lines, line: lineRows.slice(0, 7) }));
+      ok(JSON.stringify(st.cells) === JSON.stringify(['🕘準備\n（人数）', '1', '1', '休', '2', '⚠️0', '⚠️0', '⚠️0']), '@1117・🗓週表示：人数の行＝GAS の people の数（1・1・休・2・⚠️0・⚠️0・⚠️0）', JSON.stringify(st.cells));
+      const title = await P.ev("document.querySelector('#smgmt-op-list .smgmt-op-list-title').innerText");
+      ok(/🕘＝開店当番に決めた人/.test(title), '@1117・週（12/4〜12/10・🕘の人がいる）：名前の欄の見出しに🕘の説明', title);
+      if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.nav(); await openMgmt(P); await goDay(P, '12/7'); await P.shot('after1117_day_12-7_' + sz); await goDay(P, '12/8'); await P.shot('after1117_day_12-8_' + sz); await goWeek(P); await P.shot('after1117_week_' + sz, true); }
+      await P.s('Emulation.setDeviceMetricsOverride', SIZES.ipadL); await P.nav(); await openMgmt(P); await goWeek(P);
+      await P.ev('smgmtNavWeek(1); 1'); await sleep(200); st = await P.ev(ST);
+      const title2 = await P.ev("(function(){ var t = document.querySelector('#smgmt-op-list .smgmt-op-list-title'); return t ? t.innerText : ''; })()");
+      ok(JSON.stringify(st.lines) === JSON.stringify(lineRows.slice(7)) && !/🕘＝/.test(title2) && /開店準備/.test(title2), '@1117・次の週（12/11〜）：LINE と同じ2行（つきこ／⚠️ だれもいない）・🕘の人がいない週は説明を出さない', JSON.stringify({ lines: st.lines, title2 }));
+      await P.close();
+    }
     // 6) 本番の道（LIFF → Worker の /portal/rget）でも同じ口が届く
     {
       const P = await openPage('ADMIN', 'ipadL', { liff: 'ADMIN' });
       await openMgmt(P, 900);
       const st = await P.ev(ST);
-      ok(st.calls.indexOf('EDGE /portal/rget') >= 0 && st.calls.indexOf('GET openprep days=62') >= 0 && /1人/.test(st.card), '本番の道（LIFF→Worker の /portal/rget）でも openprep を取り、カードが出る', st.calls.join(' / '));
+      ok(st.calls.indexOf('EDGE /portal/rget') >= 0 && st.calls.indexOf('GET openprep days=62') >= 0 && st.cardText === 'はなこ🕘', '本番の道（LIFF→Worker の /portal/rget）でも openprep を取り、カードが出る', st.calls.join(' / '));
       await P.close();
     }
   }
