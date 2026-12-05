@@ -655,7 +655,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-04d'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-05a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -1620,6 +1620,7 @@ var SECTIONS = {
   profile:  { t:'相性プロフィール', i:'💞' },
   custbday: { t:'今月誕生日の客', i:'🎂' },
   wine:     { t:'シャンパン・ワイン在庫', i:'🍾' },
+  dress:    { t:'ドレスの予約', i:'👗' }, // 👗 12/5 貸出ドレス（D-4）
   skill:    { t:'スキルテスト',   i:'📝' },
   shiftmgmt:{ t:'全員シフト',   i:'📋' },
   notif:    { t:'通知設定',     i:'🔔' },
@@ -1671,7 +1672,7 @@ function versionFooter() {
 }
 
 function homeMenu() {
-  var castKeys = ['board','shift','yoyaku','stats','kyuritsu','hair','seatreq','customers','custbday','bday','profile','wine'];
+  var castKeys = ['board','shift','yoyaku','stats','kyuritsu','hair','seatreq','customers','custbday','bday','profile','wine','dress']; // 👗 12/5 dress＝貸出ドレス（D-4）
   // 休職中は シフト提出／お知らせ／給与明細 のみ（予約・顧客・領収書・席リクエスト・誕生日は出さない）
   if (onLeave) castKeys = castKeys.filter(function(k){ return LEAVE_KEYS.indexOf(k) >= 0; });
   /* 🗓 ゴースト在籍（今日以降の出勤ゼロ）＝⭐**ボタンは消さない。押したら理由を出す**（ボス確定 2026-09-28）。
@@ -1750,6 +1751,7 @@ function switchTab(tab) {
   if (tab === 'yoyaku') { yoyakuSubTab = 'list'; loadYoyaku(); return; }
   if (tab === 'hair') { loadHairReceipts(); return; }
   if (tab === 'wine') { loadWine(); return; }
+  if (tab === 'dress') { loadDress(); return; } // 👗 12/5 貸出ドレス（D-4）
   if (tab === 'customers') { loadCustomers(); return; }
   if (tab === 'bday') { loadBirthday(); return; }
   if (tab === 'profile') { loadProfile(); return; }
@@ -3795,6 +3797,285 @@ function pskillResult(d){
 // ---- シャンパン・ワイン在庫 ----
 // 在庫数(在庫発注マスタ) × メニュー売価(店舗メニュー) を品名で2F+5F合算した一覧。
 // バックエンド handlePortalApi_ の tab==='wine' がデータを組む。金額は参照専用の売価ベース。
+/* 👗DRESS_D4 2026-12-05 */
+/* ===== 👗 貸出ドレス（キャスト本人が 一覧→アップ→予約）ここから =====
+   ボス 12/5「キャストは自分でポータルから予約・承認なし」（決裁：予約したら確定・承認なし／取消は本人の予約だけ）。
+   ⭐判定はサーバだけ（portal-edge /portal/dress・決まりは軍師と同じ apps/gunshi/src/core/dress.js）。画面は答えを描くだけ：
+     本人が予約できるか（canBook・blockWhy＝延滞中など）・押せる最初の日（bookFrom）・埋まっている日（taken）・取り消せるか（canCancel）・今の状態（now）
+   ⭐借りる人は本人（Worker がトークンの名前で決める＝画面から名前は送らない）。人気順に並べるだけ＝回数・借りた人・管理メモはサーバが入れてこない
+   ⭐Worker（edge）につながらないときは「いま使えません」を出すだけ（GAS にドレスは無い＝代わりの道は無い・ほかの画面は止めない）
+   ⭐管理者がキャストを選んでいるとき（代理閲覧・プレビュー）は一覧を見るだけ（予約・取消はキャスト本人の画面から）
+   ⭐二重よけ：［この日で予約する］ごとに印（rid）を作り、通信が途切れたときは同じ印で押し直す＝サーバが1件にまとめる（dup）
+   ⚠️ホームの答え（端末の覚え HOME_CACHE_VER）には入れない＝この画面を開いたときだけ読む */
+var dressData_ = null, dressSel_ = '', dressPi_ = 0, dressBook_ = null, dressBusy_ = false, dressRid_ = '', dressRidKey_ = '', dressAsk_ = 0, dressMsg_ = null, dressZoom_ = 0;
+var dressFilter_ = { size: '', only: false };
+var DRESS_WEEK_ = ['日', '月', '火', '水', '木', '金', '土'];
+var DRESS_SPEC_ = [['size', 'サイズ'], ['color', '色'], ['length', '丈'], ['shape', '形'], ['sleeve', '袖'], ['material', '素材'], ['stretch', 'ストレッチ'], ['brand', 'ブランド'], ['bust', 'バスト'], ['waist', 'ウエスト'], ['hip', 'ヒップ'], ['dress_len', '着丈']];
+var DRESS_KEY_COLOR_ = { avail: '#7fd3a0', booked: '#c7a6ff', out: '#8fc1ff', cleaning: '#e8c26a', repair: '#9a8f78' };
+function dressA_(s) { return esc(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function dressImg_(key) { return /^[0-9a-f]{64}\.jpg$/.test(String(key || '')) ? EDGE_URL + '/img/dress/' + key : ''; }
+function dressDay_(dk) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dk || ''));
+  if (!m) return esc(dk || '');
+  var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return (+m[2]) + '/' + (+m[3]) + '（' + DRESS_WEEK_[d.getUTCDay()] + '）';
+}
+function dressViewOnly_() { return !!(isAdmin && adminViewAs); }
+function dressById_(id) { var l = (dressData_ && dressData_.dresses) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+// Worker へ（トークンは Authorization）。401＝トークン切れ＝Worker は何もしていない＝取り直して1回だけ（POST でも二重にならない）
+//   12/5（qa E）：20秒で打ち切る（AbortController）＝くるくるのまま止めない。打ち切ったら { timeout:true }（届いたかは分からない＝予約は同じ印で押し直せる）
+var DRESS_TIMEOUT_MS_ = 20000;
+function dressCall_(path, body, attempt) {
+  return edgeReady_().then(function (ok) {
+    if (!ok || !_edgeTok) return { ok: false, status: 0, error: 'いまドレスの画面につながりません。少し待ってから開き直してください' };
+    var opts = { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + _edgeTok }, cache: 'no-store' };
+    if (body) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    var ctl = null, timer = null;
+    try { ctl = new AbortController(); opts.signal = ctl.signal; } catch (e) { ctl = null; }
+    var TIMEOUT = { ok: false, status: 0, timeout: true, error: '時間がかかりすぎました。電波のよい所で開き直してください' };
+    var late = new Promise(function (res) { timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} res(TIMEOUT); }, DRESS_TIMEOUT_MS_); });
+    var go = _paRawFetch(EDGE_URL + path, opts).then(function (r) {
+      if (r.status === 401 && !attempt) { clearTimeout(timer); edgeClear_(); return dressCall_(path, body, 1); }
+      return r.json().then(function (j) { j = j || {}; j.status = r.status; return j; }, function () { return { ok: false, status: r.status, error: '返事が読めませんでした。開き直してください' }; });
+    }, function (e) { if (e && e.name === 'AbortError') return TIMEOUT; throw e; });
+    return Promise.race([go, late]).then(function (x) { clearTimeout(timer); return x; }, function (e) { clearTimeout(timer); throw e; });
+  });
+}
+function dressLoading_() { return '<div style="text-align:center;color:#94886a;padding:60px 0;font-size:14px">読み込み中...</div>'; }
+// 12/5（qa D）：読み込みの順番の印。続けて読んだとき（開き直し・予約の後の読み直し）、遅れて届いた古い答えで上書きしない＝最新の答えだけ描く
+var dressSeq_ = 0;
+function loadDress(keep) {
+  if (!keep) { dressSel_ = ''; dressPi_ = 0; dressBook_ = null; dressAsk_ = 0; dressMsg_ = null; dressZoom_ = 0; }
+  if (!dressData_ || !keep) setContent(dressLoading_());
+  var my = ++dressSeq_;
+  return dressCall_('/portal/dress').then(function (j) {
+    if (my !== dressSeq_ || currentTab !== 'dress') return;
+    if (!j.ok) { dressData_ = null; renderDressError_(j); return; }
+    dressData_ = j.data || {};
+    if (dressSel_ && !dressById_(dressSel_)) { dressSel_ = ''; dressBook_ = null; }
+    renderDress();
+  }, function () { if (my === dressSeq_ && currentTab === 'dress') renderDressError_({ error: '通信エラーが発生しました。電波のよい所で開き直してください' }); });
+}
+function renderDressError_(j) {
+  var t = (j && (j.message || j.error)) || 'いまドレスの画面を開けません';
+  if (j && j.error === 'auth') t = 'ログインの確認ができませんでした。ポータルを開き直してください';
+  setContent('<div style="background:#16130d;border:1px solid #33291a;border-radius:14px;padding:22px 18px;margin-top:10px;text-align:center">'
+    + '<div style="font-size:34px;line-height:1;margin-bottom:12px">👗</div>'
+    + '<div style="font-size:14px;color:#f2ead9;line-height:1.8">' + esc(t) + '</div>'
+    + '<button onclick="loadDress()" style="margin-top:16px;padding:11px 20px;background:#1e1910;border:1px solid #5a4a2a;border-radius:10px;color:#e6cf95;font-size:14px;font-weight:700;cursor:pointer">もう一度読む</button></div>');
+}
+function dressMsgHtml_() {
+  if (!dressMsg_) return '';
+  var ok = !!dressMsg_.ok;
+  return '<div data-dress-msg="' + (ok ? 'ok' : 'ng') + '" style="margin:6px 0 12px;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.7;'
+    + (ok ? 'background:#12261a;border:1px solid #2f6b45;color:#bfe8cc' : 'background:#2a1416;border:1px solid #7a3340;color:#f3c3cb') + '">' + esc(dressMsg_.t) + '</div>';
+}
+function dressBadge_(now) {
+  var k = (now && now.key) || '', c = DRESS_KEY_COLOR_[k] || '#cbb98a';
+  return '<span style="display:inline-block;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:' + c + ';font-size:12px;font-weight:700;white-space:nowrap">' + esc((now && now.text) || '') + '</span>';
+}
+function renderDress() {
+  if (currentTab !== 'dress' || !dressData_) return;
+  setContent(dressSel_ ? dressDetailHtml_() : dressListHtml_());
+  if (dressZoom_) dressZoomShow_();
+}
+function dressMineHtml_(list, title) {
+  if (dressViewOnly_() || !list.length) return '';
+  var h = '<div style="background:#16130d;border:1px solid #33291a;border-radius:14px;padding:12px 14px;margin-bottom:14px">'
+    + '<div style="font-size:13px;color:#b09f74;margin-bottom:6px">' + esc(title) + '</div>';
+  list.forEach(function (b) {
+    var ask = dressAsk_ === b.id;
+    h += '<div data-dress-mine="' + dressA_(b.id) + '" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #2a2216">'
+      + (dressImg_(b.photo) ? '<img src="' + dressA_(dressImg_(b.photo)) + '" alt="" style="width:40px;height:53px;object-fit:cover;border-radius:6px;flex:none">' : '')
+      + '<div style="flex:1;min-width:0;font-size:14px;color:#f2ead9;line-height:1.5"><b>' + dressDay_(b.date) + '</b> ' + esc(b.dressId) + ' ' + esc(b.dressName)
+      + '<div style="font-size:12px;color:' + (b.overdue ? '#f08a9a' : '#b09f74') + '">' + esc(b.statusText) + (b.overdue ? '（その日の閉店までに返してください）' : '') + (b.repair ? '・いま修理中です。黒服にご確認ください' : '') + '</div></div>'
+      + (b.canCancel ? '<button onclick="dressCancel_(' + Number(b.id) + ')" style="flex:none;padding:9px 12px;min-height:44px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;'
+        + (ask ? 'background:#7a3340;border:1px solid #c0405a;color:#fff">もう一度押すと取消' : 'background:none;border:1px solid #8a6a2a;color:#e8c26a">取り消す') + '</button>' : '')
+      + '</div>';
+  });
+  return h + '</div>';
+}
+function dressListHtml_() {
+  var v = dressData_, h = dressMsgHtml_();
+  if (dressViewOnly_()) h += '<div style="margin:6px 0 12px;padding:10px 12px;border-radius:12px;background:#16130d;border:1px solid #33291a;color:#cbb98a;font-size:13px;line-height:1.7">管理者の代理の画面では一覧を見るだけです。予約と取消はキャスト本人のポータルからできます。</div>';
+  else if (!v.canBook && v.blockWhy) h += '<div data-dress-block="1" style="margin:6px 0 12px;padding:12px 14px;border-radius:12px;background:#2a1416;border:1px solid #7a3340;color:#f3c3cb;font-size:14px;line-height:1.7">⚠️ ' + esc(v.blockWhy) + '</div>';
+  h += dressMineHtml_(v.mine || [], 'あなたの予約');
+  var all = v.dresses || [];
+  var sizes = [];
+  all.forEach(function (x) { if (x.size && sizes.indexOf(x.size) < 0) sizes.push(x.size); });
+  sizes.sort();
+  var pill = function (on, label, js) { return '<button onclick="' + js + '" style="padding:8px 14px;min-height:40px;border-radius:20px;font-size:13px;font-weight:700;cursor:pointer;' + (on ? 'background:#e6cf95;border:1px solid #e6cf95;color:#1a1409' : 'background:none;border:1px solid #4a3d24;color:#cbb98a') + '">' + label + '</button>'; };
+  h += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' + pill(!dressFilter_.size, 'ぜんぶ', "dressSize_('')");
+  sizes.forEach(function (s) { h += pill(dressFilter_.size === s, esc(s), "dressSize_('" + dressA_(s) + "')"); });
+  h += pill(dressFilter_.only, '予約できる物だけ', 'dressOnly_()') + '</div>';
+  var list = all.filter(function (x) { return (!dressFilter_.size || x.size === dressFilter_.size) && (!dressFilter_.only || x.bookable); });
+  if (!all.length) h += '<div style="text-align:center;color:#94886a;padding:40px 0;font-size:14px">いま借りられるドレスの登録がありません</div>';
+  else if (!list.length) h += '<div style="text-align:center;color:#94886a;padding:40px 0;font-size:14px">この条件のドレスはありません</div>';
+  h += '<div class="dress-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">';
+  list.forEach(function (x) {
+    var ph = (x.photos || [])[0];
+    var mine = (x.mine || []).length;
+    h += '<button data-dress-tile="' + dressA_(x.id) + '" onclick="dressPick_(\'' + dressA_(x.id) + '\')" style="position:relative;display:flex;flex-direction:column;gap:6px;padding:8px;background:linear-gradient(180deg,#191510,#120f09);border:1px solid ' + (mine ? '#8a6ad0' : 'rgba(214,183,120,.16)') + ';border-radius:14px;cursor:pointer;text-align:left;color:inherit">'
+      + '<div style="position:relative;width:100%;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:#0d0b07">'
+      + (ph ? '<img src="' + dressA_(dressImg_(ph.s)) + '" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">' : '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:30px">👗</div>')
+      + '<div style="position:absolute;left:6px;top:6px">' + dressBadge_(x.now) + '</div>'
+      + (mine ? '<div style="position:absolute;right:6px;bottom:6px;padding:2px 8px;border-radius:8px;background:#5b3fa0;color:#fff;font-size:11px;font-weight:700">予約中</div>' : '')
+      + '</div>'
+      + '<div style="font-size:13px;font-weight:700;color:#f2ead9;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.id) + ' ' + esc(x.name) + '</div>'
+      + '<div style="font-size:12px;color:#b09f74;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc([x.color, x.size, x.length].filter(function (s) { return s; }).join('・')) + '</div>'
+      + '</button>';
+  });
+  h += '</div><div style="font-size:12px;color:#8d8168;line-height:1.8;margin:16px 2px 4px">人気の順に並んでいます。予約はその場で確定します（承認はありません）。当日、黒服から受け取って、その日の閉店までに返してください。</div>';
+  return h;
+}
+function dressDetailHtml_() {
+  var v = dressData_, x = dressById_(dressSel_);
+  if (!x) return dressListHtml_();
+  var photos = x.photos || [], n = photos.length, pi = Math.min(Math.max(0, dressPi_), Math.max(0, n - 1));
+  var h = '<button onclick="dressUnpick_()" style="background:none;border:1px solid #4a3d24;border-radius:10px;color:#e6cf95;font-size:14px;font-weight:700;padding:8px 14px;min-height:44px;cursor:pointer;margin-bottom:10px">‹ 一覧へ</button>';
+  h += dressMsgHtml_();
+  h += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><span style="font-size:17px;font-weight:800;color:#f2ead9">' + esc(x.id) + ' ' + esc(x.name) + '</span>' + dressBadge_(x.now) + '</div>';
+  // 写真（大きい 1200px）・左右・小さい写真。押すと拡大
+  h += '<div style="position:relative;background:#0d0b07;border-radius:14px;overflow:hidden;text-align:center">';
+  if (n) {
+    h += '<img data-dress-big="1" src="' + dressA_(dressImg_(photos[pi].l)) + '" alt="" onclick="dressZoomOpen_()" style="max-width:100%;max-height:62vh;object-fit:contain;display:block;margin:0 auto;cursor:zoom-in">'
+      + '<div style="position:absolute;right:8px;bottom:8px;padding:3px 9px;border-radius:9px;background:rgba(0,0,0,.6);color:#e6cf95;font-size:12px;pointer-events:none">🔍 押すと拡大</div>';
+    if (n > 1) {
+      var arrow = function (d, s, side) { return '<button onclick="dressPhoto_(' + d + ')" aria-label="' + (d < 0 ? '前の写真' : '次の写真') + '" style="position:absolute;top:50%;' + side + ':6px;transform:translateY(-50%);width:44px;height:64px;border-radius:10px;border:1px solid #4a3d24;background:rgba(0,0,0,.55);color:#e6cf95;font-size:24px;cursor:pointer">' + s + '</button>'; };
+      h += arrow(-1, '‹', 'left') + arrow(1, '›', 'right');
+    }
+  } else h += '<div style="padding:60px 0;font-size:40px">👗</div>';
+  h += '</div>';
+  if (n > 1) {
+    h += '<div style="display:flex;gap:6px;align-items:center;margin-top:8px;overflow-x:auto"><span style="font-size:12px;color:#b09f74;flex:none">' + (pi + 1) + ' / ' + n + '</span>';
+    photos.forEach(function (p, i) { h += '<img src="' + dressA_(dressImg_(p.s)) + '" alt="" onclick="dressPhoto_(0,' + i + ')" style="width:44px;height:58px;object-fit:cover;border-radius:6px;flex:none;cursor:pointer;border:2px solid ' + (i === pi ? '#e6cf95' : 'transparent') + '">'; });
+    h += '</div>';
+  }
+  // 台帳の中身（キャストに見せる項目だけ＝サーバの許可リスト）
+  var spec = DRESS_SPEC_.filter(function (s) { return x[s[0]]; });
+  if (spec.length) {
+    h += '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 2px 4px;font-size:14px">';
+    spec.forEach(function (s) { h += '<span style="color:#b09f74">' + s[1] + '</span><span style="color:#f2ead9">' + esc(x[s[0]]) + '</span>'; });
+    h += '</div>';
+  }
+  if (x.note_cast) h += '<div style="margin:8px 2px;padding:10px 12px;border-radius:10px;background:#16130d;border:1px solid #33291a;color:#e6dcc4;font-size:13px;line-height:1.7;white-space:pre-wrap">' + esc(x.note_cast) + '</div>';
+  var mineIds = x.mine || [];
+  h += '<div style="margin-top:12px">' + dressMineHtml_((v.mine || []).filter(function (b) { return mineIds.indexOf(b.id) >= 0; }), 'このドレスのあなたの予約') + '</div>';
+  h += dressBookHtml_(v, x);
+  return h;
+}
+function dressBookHtml_(v, x) {
+  if (dressViewOnly_()) return '';
+  var note = function (t) { return '<div data-dress-cannot="1" style="margin:12px 0;padding:12px 14px;border-radius:12px;background:#16130d;border:1px solid #33291a;color:#cbb98a;font-size:14px;line-height:1.7">' + esc(t) + '</div>'; };
+  if (!x.bookable) return note('いま' + ((x.now && x.now.text) || '貸出できない状態') + 'のため予約できません');
+  if (!v.canBook) return note(v.blockWhy || 'いまは予約できません');
+  if (!dressBook_ || dressBook_.id !== x.id) {
+    return '<button data-dress-book="1" onclick="dressBookOpen_()" style="width:100%;margin:14px 0 6px;padding:15px;min-height:52px;border-radius:12px;border:none;background:linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409;font-size:16px;font-weight:800;cursor:pointer">📅 このドレスを予約する</button>';
+  }
+  var b = dressBook_, from = String(v.bookFrom || v.today || '');
+  var mm = /^(\d{4})-(\d{2})$/.exec(b.month) || /^(\d{4})-(\d{2})/.exec(from);
+  var y = +mm[1], m = +mm[2];
+  var first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  var taken = x.taken || [];
+  var canPrev = (y + '-' + ('0' + m).slice(-2)) > from.slice(0, 7);
+  var navBtn = function (d, s, on) { return '<button onclick="dressMonth_(' + d + ')"' + (on ? '' : ' disabled') + ' style="width:48px;height:44px;border-radius:10px;border:1px solid #4a3d24;background:none;color:' + (on ? '#e6cf95' : '#4a3d24') + ';font-size:20px;cursor:' + (on ? 'pointer' : 'default') + '">' + s + '</button>'; };
+  var h = '<div id="dress-book-box" style="margin:14px 0 6px;padding:12px;border-radius:14px;border:2px solid #8a6ad0;background:#141018">'
+    + '<div style="font-size:15px;font-weight:800;color:#f2ead9;margin-bottom:8px">📅 ' + esc(x.id) + ' を予約する</div>'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">' + navBtn(-1, '‹', canPrev)
+    + '<b style="font-size:15px;color:#f2ead9">' + y + '年' + m + '月</b>' + navBtn(1, '›', true) + '</div>'
+    + '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">';
+  DRESS_WEEK_.forEach(function (w, i) { h += '<span style="font-size:12px;color:' + (i === 0 ? '#f08a9a' : i === 6 ? '#8fc1ff' : '#b09f74') + '">' + w + '</span>'; });
+  for (var i = 0; i < first; i++) h += '<span></span>';
+  for (var d = 1; d <= days; d++) {
+    var dk = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2);
+    var past = dk < from, tk = taken.indexOf(dk) >= 0, sel = b.date === dk;
+    if (past || tk) h += '<span data-dress-day="' + dk + '" data-off="1" style="min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:9px;color:#5c523e;font-size:14px;' + (tk ? 'text-decoration:line-through' : '') + '">' + d + (tk ? '<small style="font-size:10px;color:#8a6ad0;text-decoration:none">予約あり</small>' : '') + '</span>';
+    else h += '<button data-dress-day="' + dk + '" onclick="dressDayPick_(\'' + dk + '\')" style="min-height:44px;border-radius:9px;font-size:15px;cursor:pointer;' + (sel ? 'background:#c7a6ff;border:1px solid #c7a6ff;color:#1a1409;font-weight:800' : 'background:#1c1712;border:1px solid #33291a;color:#f2ead9') + '">' + d + '</button>';
+  }
+  h += '</div>';
+  if (b.date) {
+    h += '<div style="margin-top:12px;font-size:15px;color:#f2ead9;line-height:1.7"><b style="color:#c7a6ff">' + dressDay_(b.date) + '</b> に ' + esc(x.id) + ' ' + esc(x.name) + ' を予約します</div>'
+      + '<div style="display:flex;gap:8px;margin-top:10px"><button id="dress-go" data-dress-go="1" onclick="dressGo_()"' + (dressBusy_ ? ' disabled' : '') + ' style="flex:1;padding:14px;min-height:52px;border-radius:12px;border:none;background:' + (dressBusy_ ? '#3a3326' : 'linear-gradient(135deg,#c9a459,#8d6f2e)') + ';color:#1a1409;font-size:16px;font-weight:800;cursor:pointer">' + (dressBusy_ ? '予約しています…' : 'この日で予約する') + '</button>'
+      + '<button onclick="dressBookClose_()" style="flex:none;padding:14px 16px;min-height:52px;border-radius:12px;border:1px solid #4a3d24;background:none;color:#cbb98a;font-size:14px;font-weight:700;cursor:pointer">やめる</button></div>';
+  } else h += '<div style="margin-top:10px;font-size:13px;color:#b09f74">カレンダーで日付を選んでください（「予約あり」はもう埋まっている日）</div>';
+  return h + '</div>';
+}
+function dressScroll_(id, block) { setTimeout(function () { var el = document.getElementById(id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: block || 'nearest', behavior: 'smooth' }); } catch (e) {} } }, 0); }
+function dressPick_(id) { dressSel_ = String(id || ''); dressPi_ = 0; dressBook_ = null; dressAsk_ = 0; dressMsg_ = null; renderDress(); try { window.scrollTo(0, 0); } catch (e) {} }
+function dressUnpick_() { dressSel_ = ''; dressBook_ = null; dressAsk_ = 0; dressMsg_ = null; renderDress(); }
+function dressSize_(s) { dressFilter_.size = String(s || ''); renderDress(); }
+function dressOnly_() { dressFilter_.only = !dressFilter_.only; renderDress(); }
+function dressPhoto_(d, i) { var x = dressById_(dressSel_), n = ((x && x.photos) || []).length; if (!n) return; dressPi_ = i !== undefined ? i : (((dressPi_ + d) % n) + n) % n; renderDress(); }
+function dressBookOpen_() { var v = dressData_; dressBook_ = { id: dressSel_, month: String(v.bookFrom || v.today || '').slice(0, 7), date: '' }; dressMsg_ = null; dressAsk_ = 0; renderDress(); dressScroll_('dress-book-box', 'start'); }
+function dressBookClose_() { dressBook_ = null; renderDress(); }
+function dressMonth_(d) {
+  if (!dressBook_) return;
+  var m = /^(\d{4})-(\d{2})$/.exec(dressBook_.month); if (!m) return;
+  var t = new Date(Date.UTC(+m[1], +m[2] - 1 + d, 1));
+  dressBook_.month = t.getUTCFullYear() + '-' + ('0' + (t.getUTCMonth() + 1)).slice(-2);
+  renderDress();
+}
+function dressDayPick_(dk) { if (!dressBook_) return; dressBook_.date = dk; renderDress(); dressScroll_('dress-go', 'nearest'); }
+function dressNewRid_() { return 'pd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function dressGo_() {
+  if (dressBusy_ || !dressBook_ || !dressBook_.date) return;
+  var id = dressBook_.id, date = dressBook_.date, key = id + '|' + date;
+  if (dressRidKey_ !== key || !dressRid_) { dressRid_ = dressNewRid_(); dressRidKey_ = key; } // 同じドレス・同じ日の押し直しは同じ印
+  dressBusy_ = true; renderDress();
+  dressCall_('/portal/dress/book', { dressId: id, date: date, rid: dressRid_ }).then(function (j) {
+    dressBusy_ = false;
+    if (j.ok) {
+      dressRid_ = ''; dressRidKey_ = ''; dressBook_ = null;
+      dressMsg_ = { ok: true, t: dressDay_(date).replace(/&amp;/g, '&') + ' に ' + id + ' を予約しました。当日、黒服から受け取ってください' + (j.data && j.data.dup ? '（前に押した分で入っています）' : '') };
+      return loadDress(true);
+    }
+    // 打ち切り＝届いたか分からない（qa E）・つながらない・Worker の不調：印を残す＝もう一度押すと同じ予約として送る（サーバが1件にまとめる）
+    if (j.timeout) { dressMsg_ = { ok: false, t: '届いたか分かりません。同じ印でもう一度押せます（二重には入りません）' }; renderDress(); return; }
+    if (j.status === 0 || j.status >= 500) { dressMsg_ = { ok: false, t: (j.error || 'いま予約を送れませんでした') + '。もう一度押すと同じ予約として送り直します（二重には入りません）' }; renderDress(); return; }
+    dressRid_ = ''; dressRidKey_ = ''; // 断られた＝何も書いていない（次は新しい印）
+    dressMsg_ = { ok: false, t: j.error || '予約できませんでした' };
+    return loadDress(true);
+  }, function () {
+    dressBusy_ = false; // ⛔届いたか分からない＝印を残す（もう一度押すと同じ印＝サーバが1件にまとめる）
+    dressMsg_ = { ok: false, t: '通信が途切れました。もう一度押すと、同じ予約として送り直します（二重には入りません）' };
+    renderDress();
+  });
+}
+function dressCancel_(bid) {
+  if (dressBusy_) return;
+  if (dressAsk_ !== bid) { dressAsk_ = bid; dressMsg_ = null; renderDress(); return; }
+  dressBusy_ = true; dressAsk_ = 0;
+  dressCall_('/portal/dress/cancel', { bookingId: bid }).then(function (j) {
+    dressBusy_ = false;
+    dressMsg_ = j.ok ? { ok: true, t: '予約を取り消しました' } : j.timeout ? { ok: false, t: '届いたか分かりません。読み直した「あなたの予約」で、取り消せたか確かめてください' } : { ok: false, t: j.error || '取り消せませんでした' };
+    return loadDress(true);
+  }, function () { dressBusy_ = false; dressMsg_ = { ok: false, t: '通信が途切れました。一覧を読み直して、取り消せたか確かめてください' }; loadDress(true); });
+}
+// 拡大：画面いっぱい・［＋］［－］で大きさ（ページの2本指の拡大は止めてある＝viewport）・大きいときは指で送って見る
+function dressZoomOpen_() { dressZoom_ = 1; dressZoomShow_(); }
+function dressZoomStep_(d) { dressZoom_ = Math.min(4, Math.max(1, dressZoom_ + d)); dressZoomShow_(); }
+function dressZoomClose_() { dressZoom_ = 0; var z = document.getElementById('dress-zoom'); if (z && z.parentNode) z.parentNode.removeChild(z); }
+function dressZoomShow_() {
+  var x = dressById_(dressSel_), p = x && (x.photos || [])[Math.max(0, dressPi_)];
+  if (!p) { dressZoomClose_(); return; }
+  var z = document.getElementById('dress-zoom');
+  // 大きさを変えても見ていた所（真ん中）を保つ：変える前の真ん中の割合を覚えて、描き直した後にそこへ送る（初めて大きくしたときは写真の真ん中）
+  var old = z && z.querySelector('[data-zoom-pane]'), cx = 0.5, cy = 0.5;
+  if (old && old.scrollWidth > old.clientWidth) { cx = (old.scrollLeft + old.clientWidth / 2) / old.scrollWidth; cy = (old.scrollTop + old.clientHeight / 2) / Math.max(1, old.scrollHeight); }
+  if (!z) { z = document.createElement('div'); z.id = 'dress-zoom'; document.body.appendChild(z); }
+  z.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column');
+  var b = function (js, s, lbl, on) { return '<button onclick="' + js + '" aria-label="' + lbl + '"' + (on ? '' : ' disabled') + ' style="min-width:48px;height:44px;border-radius:10px;border:1px solid #4a3d24;background:#16130d;color:' + (on ? '#e6cf95' : '#4a3d24') + ';font-size:18px;font-weight:700;cursor:pointer">' + s + '</button>'; };
+  z.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top))"><span style="flex:1;color:#f2ead9;font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.id) + ' ' + esc(x.name) + '</span>'
+    + b('dressZoomStep_(-1)', '－', '小さく', dressZoom_ > 1) + b('dressZoomStep_(1)', '＋', '大きく', dressZoom_ < 4) + b('dressZoomClose_()', '✕', '閉じる', true) + '</div>'
+    + '<div data-zoom-pane="1" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:' + (dressZoom_ > 1 ? 'flex-start' : 'center') + ';justify-content:' + (dressZoom_ > 1 ? 'flex-start' : 'center') + '">'
+    + '<img src="' + dressA_(dressImg_(p.l)) + '" alt="" style="' + (dressZoom_ > 1 ? 'width:' + (dressZoom_ * 100) + '%;max-width:none' : 'max-width:100%;max-height:100%') + ';display:block;object-fit:contain"></div>'
+    + '<div style="color:#8d8168;font-size:12px;text-align:center;padding:6px 0 max(8px,env(safe-area-inset-bottom))">［＋］で大きく・大きいときは指で動かして見られます</div>';
+  var pane = z.querySelector('[data-zoom-pane]'), img = pane && pane.querySelector('img');
+  var center = function () { if (!pane) return; pane.scrollLeft = Math.max(0, cx * pane.scrollWidth - pane.clientWidth / 2); pane.scrollTop = Math.max(0, cy * pane.scrollHeight - pane.clientHeight / 2); };
+  if (dressZoom_ > 1 && img) { if (img.complete && img.naturalWidth) center(); else img.onload = center; }
+}
+/* ===== 👗 貸出ドレス ここまで ===== */
+
 function loadWine() {
   setContent('<div style="text-align:center;color:#94886a;padding:60px 0;font-size:14px">読み込み中...</div>');
   fetch(GAS_URL + '?action=portal&tab=wine&userId=' + encodeURIComponent(userId))
