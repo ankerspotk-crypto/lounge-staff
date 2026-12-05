@@ -655,7 +655,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-05a'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-05s'; /* ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -1067,6 +1067,245 @@ if (_edgePrevFetch) window.fetch = function (input, init) {
 };
 /* ===== ⚡ Cloudflare 経由 ここまで ===== */
 
+/* 📜SEIYAKU 2026-12-05 */
+/* ===== 📜 誓約書の同意（2026-12-05・店舗管理者が出した誓約書に答えるまで、ほかの画面は開けない）ここから =====
+   ⭐止めるのはサーバ（GAS の入口・Worker）。ここは「断られた答え（error:'seiyaku'）を見たら全面に誓約書を出す」だけ＝表示の都合で止めない／通さない。
+   ⭐見張りの正本は window.fetch の包み1か所（GAS 宛ての答えを全部見る）＋ホームの答え（Worker の /portal/home も handleHome_ を通る）。
+   ⭐端末の覚え（ホームの3日の写し）で関所をすり抜けない：断られたら自分の覚えを全部消し、印 portalSeiyaku:v1 を立てる。印がある間は覚えから先に描かない。
+     印は「答えが済んだ（tab=seiyaku の gate が空）」と確かめたときだけ下ろす。⚠️印が無い端末でも、サーバが全部の答えを断る＝覚えの画面は数秒で全面の誓約書に替わる。
+   ⭐「同意する」＝全部の項目にチェック＋本名（姓と名）。「同意しない（退店を申し出る）」＝確かめ → 申し出の画面（希望日・本名・自分の意思）→ 最後の確かめ → 申し出る。
+   ⭐申し出の後も開けないまま（解除は店舗管理者の取り下げだけ）。受け付ける前だけ本人が申し出を取り下げられる（誓約書の画面に戻る）。
+   ⛔スタッフに出す文に「ボス」と書かない（店舗管理者）。 */
+var SY_FLAG_KEY = 'portalSeiyaku:v1';
+var _sy = { view: null, step: '', busy: false, err: '', f: {}, copies: null, from: '' };
+function syFlagSet_(on) { try { if (on) localStorage.setItem(SY_FLAG_KEY, JSON.stringify({ u: userId, t: Date.now() })); else localStorage.removeItem(SY_FLAG_KEY); } catch (e) {} }
+function syFlagOn_() { try { var o = JSON.parse(localStorage.getItem(SY_FLAG_KEY) || 'null'); return !!(o && o.u && o.u === userId); } catch (e) { return false; } }
+function syMine_() { return !adminViewAs && !previewMode; } // 管理者の代理閲覧・キャスト表示では出さない（サーバも管理者本人を止めない）
+// 断られた答えを見た（GET でも POST でも）
+function syOnDenied_(d) {
+  if (!syMine_()) return;
+  syFlagSet_(true);
+  try { homeCacheForget_({ u: userId }); } catch (e) {}
+  var v = d && d.seiyaku;
+  if (v && v.title) syShow_(v); else syFetch_();
+}
+// 自分の誓約書（tab=seiyaku）を取り直す。gate が空＝答えは済んでいる → 印を下ろして普段の画面へ
+function syFetch_() {
+  return gasFetch(GAS_URL + '?action=portal&tab=seiyaku&userId=' + encodeURIComponent(userId))
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || d.ok !== true) return null;
+      if (d.gate) { syShow_(d.gate); return d; }
+      if (_sy.step && _sy.step !== 'copies') { syFlagSet_(false); syHide_(); try { loadPortal(); } catch (e) {} }
+      else syFlagSet_(false);
+      return d;
+    }, function () { return null; });
+}
+function syEl_() {
+  var el = document.getElementById('portalSeiyakuOverlay');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'portalSeiyakuOverlay';
+    // 🔐本人確認（…46）・メンテ（…47）より下、オープニング（2147483000）より上
+    el.style.cssText = 'position:fixed;inset:0;z-index:2147483645;overflow-y:auto;-webkit-overflow-scrolling:touch;background:radial-gradient(circle at 50% 20%,#16130d,#080604 75%);color:#f2ead9';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function syHide_() { _sy.step = ''; _sy.view = null; var el = document.getElementById('portalSeiyakuOverlay'); if (el) el.parentNode.removeChild(el); }
+// 同じ誓約書・同じ状態なら描き直さない（チェック・入力の途中を消さない）
+function syShow_(v) {
+  try { dismissOpening(); } catch (e) {}
+  var same = _sy.view && _sy.view.issueId === v.issueId && _sy.view.state === v.state && _sy.step && _sy.step !== 'copies';
+  if (same && document.getElementById('portalSeiyakuOverlay')) { _sy.view = v; return; }
+  _sy.view = v; _sy.err = '';
+  if (v.state === 'pending') { _sy.step = 'read'; _sy.f = { checks: (v.items || []).map(function () { return false; }), sei: '', mei: '', wish: v.today || '', own: false }; }
+  else _sy.step = v.state; // declined / accepted
+  syRender_();
+}
+function syNameOk_(s) {
+  s = String(s == null ? '' : s).replace(/[\s　]+/g, ' ').trim();
+  if (!s || s.length > 20) return false;
+  try { return /^[\p{L}\p{M}ー・'’\-. ]+$/u.test(s) && /\p{L}/u.test(s); } catch (e) { return /[^\s0-9!-\/:-@\[-`{-~]/.test(s); }
+}
+function syMd_(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? Number(m[2]) + '月' + Number(m[3]) + '日' : String(s || ''); }
+function syAt_(s) { var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s || '')); return m ? Number(m[2]) + '月' + Number(m[3]) + '日 ' + m[4] + ':' + m[5] : String(s || ''); }
+var SY_CSS_ = {
+  wrap: 'max-width:640px;margin:0 auto;padding:22px 16px 40px;box-sizing:border-box',
+  h: 'font-family:serif;font-size:20px;font-weight:800;color:#e6cf95;line-height:1.5;margin:6px 0 4px',
+  sub: 'font-size:13px;color:#b09f74;line-height:1.7;margin-bottom:14px',
+  box: 'background:#14110b;border:1px solid #4a3a1e;border-radius:12px;padding:14px 14px;font-size:14px;line-height:1.9;white-space:pre-wrap;word-break:break-word;margin:0 0 14px',
+  warn: 'background:#2a1712;border:1px solid #8a4a3a;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.8;color:#f0c9b8;margin:0 0 14px;white-space:pre-wrap',
+  lab: 'display:block;font-size:13px;color:#c9b88a;margin:0 0 6px',
+  inp: 'width:100%;box-sizing:border-box;padding:12px 12px;border-radius:10px;border:1px solid #5a4a2a;background:#0d0b07;color:#f2ead9;font-size:16px',
+  btn: 'display:block;width:100%;padding:15px 12px;border-radius:12px;border:1px solid #c9a95f;background:linear-gradient(180deg,#3a2d14,#241d10);color:#f5e3b0;font-size:16px;font-weight:800;cursor:pointer;margin-top:12px',
+  btnOff: 'opacity:.45;cursor:not-allowed',
+  btn2: 'display:block;width:100%;padding:13px 12px;border-radius:12px;border:1px solid #6a4a3a;background:#1a120e;color:#e0b0a0;font-size:15px;font-weight:700;cursor:pointer;margin-top:12px',
+  btn3: 'display:block;width:100%;padding:12px;border-radius:12px;border:1px solid #4a3a1e;background:transparent;color:#b09f74;font-size:14px;cursor:pointer;margin-top:10px',
+  err: 'color:#ff9b8a;font-size:14px;margin-top:10px;line-height:1.7'
+};
+function syNameFields_(lead) {
+  var f = _sy.f;
+  return '<div style="margin:16px 0 4px"><span style="' + SY_CSS_.lab + '">' + lead + '</span>'
+    + '<div style="display:flex;gap:10px">'
+    + '<div style="flex:1"><input id="sy-sei" autocomplete="family-name" placeholder="姓（例：山田）" value="' + _e(f.sei) + '" oninput="syInput_()" style="' + SY_CSS_.inp + '"></div>'
+    + '<div style="flex:1"><input id="sy-mei" autocomplete="given-name" placeholder="名（例：花子）" value="' + _e(f.mei) + '" oninput="syInput_()" style="' + SY_CSS_.inp + '"></div>'
+    + '</div><div style="font-size:12px;color:#8d7c56;margin-top:6px">源氏名ではなく、本名を姓と名に分けて入れてください。</div></div>';
+}
+function syDeclBox_(d, v) {
+  if (!d) return '';
+  return '<div style="' + SY_CSS_.box + '"><div style="font-weight:800;color:#e6cf95;margin-bottom:6px">退店のお申し出（控え）</div>'
+    + _e(d.declText || (v && v.declText) || '')
+    + '\n\n申し出の日時：' + _e(syAt_(d.at))
+    + '\n退職の希望日：' + _e(syMd_(d.wish))
+    + (d.fullName ? '\n本名：' + _e(d.fullName) : '')
+    + (d.acceptAt ? '\n受け付けた日時：' + _e(syAt_(d.acceptAt)) : '')
+    + (d.cancelAt ? '\n（' + _e(syAt_(d.cancelAt)) + ' に取り下げ）' : '')
+    + '</div>';
+}
+function syRender_() {
+  var el = syEl_(), v = _sy.view || {}, f = _sy.f, st = _sy.step, h = '';
+  var err = _sy.err ? '<div style="' + SY_CSS_.err + '">' + _e(_sy.err) + '</div>' : '';
+  var busy = _sy.busy;
+  if (st === 'read') {
+    h += '<div style="font-size:30px;text-align:center">📜</div>'
+      + '<div style="' + SY_CSS_.h + ';text-align:center">' + _e(v.title) + '</div>'
+      + '<div style="' + SY_CSS_.sub + ';text-align:center">店舗管理者から誓約書が届いています。ご回答が済むまで、ほかの画面は開けません。'
+      + (v.deadline ? '<br>回答期限：<b style="color:#e6cf95">' + _e(syMd_(v.deadline)) + '</b>' : '') + '</div>'
+      + '<div id="sy-body" style="' + SY_CSS_.box + '">' + _e(v.body) + '</div>'
+      + (v.notice ? '<div style="' + SY_CSS_.warn + '">' + _e(v.notice) + '</div>' : '')
+      + '<div style="font-size:13px;color:#c9b88a;margin:4px 0 8px">一つずつ読んで、チェックを入れてください。</div>'
+      + (v.items || []).map(function (it, i) {
+        return '<label style="display:flex;gap:12px;align-items:flex-start;padding:12px;margin:0 0 8px;border:1px solid ' + (f.checks[i] ? '#8a6d3a' : '#3a2e18') + ';border-radius:10px;background:#120f09;cursor:pointer">'
+          + '<input type="checkbox" class="sy-ck" data-i="' + i + '" ' + (f.checks[i] ? 'checked' : '') + ' onchange="syCheck_(' + i + ',this.checked)" style="width:22px;height:22px;flex:none;margin-top:2px;accent-color:#c9a95f">'
+          + '<span style="font-size:15px;line-height:1.7">' + (i + 1) + '. ' + _e(it) + '</span></label>';
+      }).join('')
+      + syNameFields_('本名（フルネーム）')
+      + err
+      + '<button id="sy-agree" onclick="syConsent_()" style="' + SY_CSS_.btn + '">' + (busy ? '送っています…' : '同意する') + '</button>'
+      + '<button id="sy-decline" onclick="syGo_(\'decl1\')" style="' + SY_CSS_.btn2 + '">同意しない（退店を申し出る）</button>'
+      + '<div style="font-size:12px;color:#8d7c56;margin-top:10px;line-height:1.7">「同意する」を押すと取り消せません。</div>';
+  } else if (st === 'decl1') {
+    h += '<div style="' + SY_CSS_.h + '">同意しないで、退店を申し出ますか？</div>'
+      + (v.notice ? '<div style="' + SY_CSS_.warn + '">' + _e(v.notice) + '</div>' : '')
+      + '<button id="sy-back" onclick="syGo_(\'read\')" style="' + SY_CSS_.btn + '">誓約書に戻る</button>'
+      + '<button id="sy-decl-go" onclick="syGo_(\'decl2\')" style="' + SY_CSS_.btn2 + '">退店の申し出に進む</button>';
+  } else if (st === 'decl2') {
+    h += '<div style="' + SY_CSS_.h + '">退店のお申し出</div>'
+      + '<div style="' + SY_CSS_.box + '">' + _e(v.declText) + '</div>'
+      + '<label style="' + SY_CSS_.lab + '">退職の希望日</label>'
+      + '<input id="sy-wish" type="date" value="' + _e(f.wish) + '" min="' + _e(v.today || '') + '" onchange="syInput_()" oninput="syInput_()" style="' + SY_CSS_.inp + '">'
+      + syNameFields_('本名（フルネーム）')
+      + '<label style="display:flex;gap:12px;align-items:flex-start;padding:12px;margin:14px 0 0;border:1px solid #5a3a2a;border-radius:10px;background:#120f09;cursor:pointer">'
+      + '<input id="sy-own" type="checkbox" ' + (f.own ? 'checked' : '') + ' onchange="syInput_()" style="width:22px;height:22px;flex:none;margin-top:2px;accent-color:#c9a95f">'
+      + '<span style="font-size:15px;line-height:1.7">この申し出は自分の意思によるものです</span></label>'
+      + err
+      + '<button id="sy-decl-next" onclick="syDeclNext_()" style="' + SY_CSS_.btn + '">確認へ</button>'
+      + '<button onclick="syGo_(\'read\')" style="' + SY_CSS_.btn3 + '">誓約書に戻る</button>';
+  } else if (st === 'decl3') {
+    h += '<div style="' + SY_CSS_.h + '">この内容で申し出ます</div>'
+      + '<div style="' + SY_CSS_.box + '">' + _e(v.declText) + '\n\n退職の希望日：' + _e(syMd_(f.wish)) + '\n本名：' + _e(String(f.sei).trim() + '　' + String(f.mei).trim()) + '\n自分の意思による申し出です</div>'
+      + (v.declCaution ? '<div style="' + SY_CSS_.warn + '">' + _e(v.declCaution) + '</div>' : '')
+      + err
+      + '<button id="sy-decl-send" onclick="syDecline_()" style="' + SY_CSS_.btn2 + ';border-color:#c06a50;color:#ffd0c0">' + (busy ? '送っています…' : '申し出る') + '</button>'
+      + '<button onclick="syGo_(\'decl2\')" style="' + SY_CSS_.btn3 + '">直す</button>';
+  } else if (st === 'declined' || st === 'accepted') {
+    h += '<div style="font-size:30px;text-align:center">📜</div>'
+      + '<div style="' + SY_CSS_.h + ';text-align:center">' + (st === 'accepted' ? '退店のお申し出を受け付けました' : '退店のお申し出を受け取りました') + '</div>'
+      + '<div id="sy-msg" style="' + SY_CSS_.sub + ';text-align:center;font-size:15px;color:#f2ead9">' + _e(v.message || '') + '</div>'
+      + syDeclBox_(v.decl, v)
+      + err
+      + (st === 'declined' && v.canCancel ? '<button id="sy-cancel" onclick="syDeclCancel_()" style="' + SY_CSS_.btn3 + '">' + (busy ? '送っています…' : '申し出を取り下げて、誓約書に戻る') + '</button>' : '')
+      + '<button onclick="syOpenCopies_()" style="' + SY_CSS_.btn3 + '">これまでの控えを見る</button>';
+  } else if (st === 'copies') {
+    var cs = _sy.copies;
+    h += '<div style="' + SY_CSS_.h + '">📜 同意した誓約書・申し出の控え</div>';
+    if (cs === null) h += '<div style="' + SY_CSS_.sub + '">読み込み中…</div>';
+    else if (cs === false) h += '<div style="' + SY_CSS_.err + '">読み込めませんでした。少し待ってからもう一度開いてください。</div>';
+    else if (!cs.length) h += '<div style="' + SY_CSS_.sub + '">まだありません。</div>';
+    else h += cs.map(function (c) {
+      if (c.kind === 'decl') return syDeclBox_(c, null);
+      return '<div style="' + SY_CSS_.box + '"><div style="font-weight:800;color:#e6cf95;margin-bottom:6px">' + _e(c.title) + '</div>' + _e(c.body)
+        + '\n\n' + (c.items || []).map(function (it, i) { return '☑ ' + (i + 1) + '. ' + _e(it); }).join('\n')
+        + '\n\n同意した日時：' + _e(syAt_(c.at)) + (c.fullName ? '\n本名：' + _e(c.fullName) : '') + '</div>';
+    }).join('');
+    h += '<button id="sy-copies-close" onclick="syCloseCopies_()" style="' + SY_CSS_.btn + '">' + (_sy.view ? '戻る' : '閉じる') + '</button>';
+  }
+  el.innerHTML = '<div style="' + SY_CSS_.wrap + '">' + h + '</div>';
+  syInput_();
+}
+// ボタンの押せる・押せないを入力に合わせる（描き直さない＝入力中の文字・カーソルを消さない）
+function syInput_() {
+  var f = _sy.f || {};
+  var s = document.getElementById('sy-sei'), m = document.getElementById('sy-mei'), w = document.getElementById('sy-wish'), o = document.getElementById('sy-own');
+  if (s) f.sei = s.value; if (m) f.mei = m.value; if (w) f.wish = w.value; if (o) f.own = !!o.checked;
+  var nameOk = syNameOk_(f.sei) && syNameOk_(f.mei);
+  var a = document.getElementById('sy-agree');
+  if (a) { var ok1 = nameOk && f.checks && f.checks.length && f.checks.every(function (c) { return c === true; }) && !_sy.busy; a.disabled = !ok1; a.style.opacity = ok1 ? '1' : '.45'; a.style.cursor = ok1 ? 'pointer' : 'not-allowed'; }
+  var n = document.getElementById('sy-decl-next');
+  if (n) { var today = (_sy.view && _sy.view.today) || ''; var ok2 = nameOk && f.own === true && /^\d{4}-\d{2}-\d{2}$/.test(f.wish || '') && (!today || f.wish >= today); n.disabled = !ok2; n.style.opacity = ok2 ? '1' : '.45'; n.style.cursor = ok2 ? 'pointer' : 'not-allowed'; }
+}
+function syCheck_(i, on) { if (_sy.f && _sy.f.checks) _sy.f.checks[i] = !!on; try { var lb = document.querySelector('.sy-ck[data-i="' + i + '"]').parentNode; lb.style.borderColor = on ? '#8a6d3a' : '#3a2e18'; } catch (e) {} syInput_(); }
+function syGo_(st) { syInput_(); _sy.err = ''; _sy.step = st; syRender_(); try { syEl_().scrollTop = 0; } catch (e) {} }
+function syDeclNext_() { syInput_(); var b = document.getElementById('sy-decl-next'); if (b && b.disabled) return; syGo_('decl3'); }
+// 送る（POST・単発）。答えの gate が空＝開ける
+function syPost_(body, after) {
+  if (_sy.busy) return;
+  _sy.busy = true; _sy.err = ''; syRender_();
+  body.userId = userId; body.issueId = (_sy.view && _sy.view.issueId) || ''; body.ua = (navigator.userAgent || '').slice(0, 300);
+  gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      _sy.busy = false;
+      if (d && d.ok) { after(d); return; }
+      _sy.err = (d && d.message) || '送れませんでした。もう一度押してください。';
+      if (d && d.error === 'state') { syFetch_(); }
+      syRender_();
+    }, function () { _sy.busy = false; _sy.err = '通信できませんでした。電波のよい所で、もう一度押してください。'; syRender_(); });
+}
+function syConsent_() {
+  syInput_();
+  var a = document.getElementById('sy-agree'); if (a && a.disabled) return;
+  syPost_({ action: 'seiyakuConsent', checks: _sy.f.checks.slice(), sei: _sy.f.sei, mei: _sy.f.mei }, function (d) {
+    if (d.gate) { syShow_(d.gate); return; }
+    syFlagSet_(false);
+    var el = syEl_();
+    el.innerHTML = '<div style="' + SY_CSS_.wrap + ';text-align:center;padding-top:80px"><div style="font-size:40px">✅</div><div style="' + SY_CSS_.h + '">同意を受け付けました</div>'
+      + '<div style="' + SY_CSS_.sub + '">控えは、ホームのいちばん下「同意した誓約書」からいつでも見られます。</div>'
+      + '<button id="sy-done" onclick="syHide_();loadPortal()" style="' + SY_CSS_.btn + '">ポータルを開く</button></div>';
+    _sy.step = 'done';
+  });
+}
+function syDecline_() {
+  var f = _sy.f;
+  syPost_({ action: 'seiyakuDecline', ownWill: f.own === true, wishDate: f.wish, sei: f.sei, mei: f.mei }, function (d) { if (d.gate) { _sy.view = null; syShow_(d.gate); } });
+}
+function syDeclCancel_() {
+  if (!confirm('退店のお申し出を取り下げて、誓約書の画面に戻りますか？')) return;
+  syPost_({ action: 'seiyakuDeclCancel' }, function (d) { if (d.gate) { _sy.view = null; syShow_(d.gate); } });
+}
+// 控え（同意した誓約書・申し出）。関所の無い人もホームの下から開ける
+function syOpenCopies_() {
+  _sy.from = _sy.step; _sy.step = 'copies'; _sy.copies = null; syRender_();
+  gasFetch(GAS_URL + '?action=portal&tab=seiyaku&userId=' + encodeURIComponent(userId))
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (_sy.step !== 'copies') return; _sy.copies = (d && d.ok) ? (d.copies || []) : false; syRender_(); }, function () { if (_sy.step !== 'copies') return; _sy.copies = false; syRender_(); });
+}
+function syCloseCopies_() {
+  if (_sy.view && _sy.from) { _sy.step = _sy.from; syRender_(); return; }
+  syHide_();
+}
+// GAS 宛ての答えを見る包み（いちばん外側＝Worker 経由でも GAS へ直接でも同じ答えを見る）
+var _syPrevFetch = (typeof window !== 'undefined' && window.fetch) ? window.fetch.bind(window) : null;
+if (_syPrevFetch) window.fetch = function (input, init) {
+  var p = _syPrevFetch(input, init);
+  if (typeof input !== 'string' || input.indexOf(GAS_URL) !== 0) return p;
+  return p.then(function (r) {
+    var c; try { c = r.clone(); } catch (e) { return r; }
+    return c.json().then(function (d) { if (d && d.ok === false && d.error === 'seiyaku') { try { syOnDenied_(d); } catch (e) {} } return r; }, function () { return r; });
+  });
+};
+/* ===== 📜 誓約書の同意 ここまで ===== */
+
 /* ⚡EDGE_P3 2026-10-13 */
 /* ===== ⚡ ホームの「今日」を Worker の /portal/home で（P-3）ここから =====
    ⭐旗がオン・本人の画面（管理者の代理閲覧・プレビューでない）のときだけ。判定はこの edgeHomeUsable_ の1か所。
@@ -1401,7 +1640,8 @@ function loadPortal(month) {
   // ⚡SWR_HOME：この読み込みの「誰の・どの画面の覚えか」を最初に決め、最後まで同じ物を使う
   var cctx = homeCacheCtx_();
   var denied = false; // ⚡SWR_HOME：退職・止められた・未登録と言われた＝この読み込みでは以後なにも描かない（後から届く答え・覚えで描き直さない）
-  var hit = readHomeCache_(cctx);
+  // 📜SEIYAKU：誓約書で断られた印がある間は、端末の覚えから先に描かない（答えるまでホームを見せない）
+  var hit = (typeof syFlagOn_ === 'function' && syFlagOn_() && syMine_()) ? null : readHomeCache_(cctx);
   var cached = hit ? hit.d : null;
   _homeStale = hit ? { t: hit.t, st: 'loading', seq: mySeq } : null; // 先に描く画面に「◯分前の表示・更新中」の札
   var renderedFromCache = false;
@@ -1435,6 +1675,13 @@ function loadPortal(month) {
     if (homeCacheCtx_().key !== cctx.key) { if (_homeStale && _homeStale.seq === mySeq) _homeStale = null; return; }
     if (denied) return;
     if (!d || !d.ok) {
+      // 📜SEIYAKU：誓約書への回答が済んでいない＝覚えを消して全面の誓約書（包みでも出している＝ここは描かない側の後始末）
+      if (d && d.error === 'seiyaku') {
+        denied = true; homeCacheForget_(cctx); merged = {}; portalData = null; _homeStale = null; _homeShift = null; homeRestPending = false;
+        if (typeof syOnDenied_ === 'function') syOnDenied_(d);
+        setContent('<div class="loading">誓約書をご確認ください</div>');
+        return;
+      }
       if (d && HOME_DENY_ERRORS.indexOf(d.error) >= 0) {
         // ⭐覚えがあってもなくても全面の表示に替える（札を付けて前の画面を残さない）＋覚えを消す
         denied = true; homeCacheForget_(cctx); merged = {}; portalData = null; _homeStale = null; _homeShift = null; homeRestPending = false;
@@ -1449,6 +1696,8 @@ function loadPortal(month) {
       homeRestPending = false;
       return;
     }
+    // 📜SEIYAKU：ホームの答えが通った＝サーバの関所は無い（店舗管理者が取り下げた・答えが済んだ）＝印を下ろす（次から覚えで先に描ける）
+    if (typeof syFlagOn_ === 'function' && syMine_() && syFlagOn_()) syFlagSet_(false);
     // 管理者で castList が返ってきた場合 → 申請管理タブをデフォルト表示（従来どおり。ここで打ち切る）
     if (d.isAdmin && d.castList && !adminViewAs) {
       isAdmin = true;
@@ -1668,6 +1917,7 @@ function versionFooter() {
     +   '<div style="color:#6f6650">ラウンジいえやす ポータル</div>'
     +   '<div style="color:#8d7c56;margin-top:2px">version <b style="color:#c9a95f;font-weight:700">' + PORTAL_BUILD + '</b>'
     +     (isTest ? '　<span style="color:#c8a24a;font-weight:700">TEST環境</span>' : '') + '</div>'
+    +   (!adminViewAs && !previewMode ? '<div style="margin-top:8px"><span id="sy-copies-link" onclick="syOpenCopies_()" style="color:#8d7c56;text-decoration:underline;cursor:pointer">📜 同意した誓約書</span></div>' : '') // 📜SEIYAKU：控えはいつでも
     + '</div>';
 }
 
