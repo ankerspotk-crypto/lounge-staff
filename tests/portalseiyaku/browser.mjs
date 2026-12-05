@@ -231,6 +231,19 @@ try {
   await open('KURO', '/portal.html', 2600); x = await st();
   ok(!x.ov && x.pd && !x.flag, '店舗管理者が取り下げた＝開ける・印も下りる', JSON.stringify({ ov: x.ov, pd: x.pd, flag: x.flag, step: x.step }));
 
+  /* ── ⑤ 退職した人：控えだけ（ボス決定 12/5） ── */
+  console.log('\n■ ⑤ 退職した人は控えだけ');
+  const realRet = B.sb.isRetiredName_;
+  B.sb.isRetiredName_ = (n) => n === L.NAMES.CAST || realRet(n);
+  await open('CAST'); x = await st();
+  ok(/ご利用いただけません/.test(x.content) && !x.ov && !x.pd, '退職した人：ホームは開かない（今までどおり）', x.content.slice(0, 120));
+  await click('sy-retired-copies'); await sleep(800); x = await st();
+  ok(x.step === 'copies' && /同意した日時/.test(x.text) && /山田　花子/.test(x.text) && !/山田　黒男|黒男/.test(x.text), '「控え」のボタン＝本人の控えだけが見られる（他人の分は出ない）', x.text.slice(0, 200));
+  await shotAll('after_retired_copies', null);
+  await click('sy-copies-close'); await sleep(200); x = await st();
+  ok(!x.ov && /ご利用いただけません/.test(x.content), '閉じると退職の案内に戻る');
+  B.sb.isRetiredName_ = realRet;
+
   ok(pageErrors.length === 0, '画面のエラー（例外）なし', pageErrors.join(' / '));
   ok(gasLog.every((g) => !/seiyakuAdmin/.test(g)), '画面からは管理の口（seiyakuAdmin…）を1回も呼んでいない');
 } catch (e) {

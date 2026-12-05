@@ -1686,7 +1686,8 @@ function loadPortal(month) {
         // ⭐覚えがあってもなくても全面の表示に替える（札を付けて前の画面を残さない）＋覚えを消す
         denied = true; homeCacheForget_(cctx); merged = {}; portalData = null; _homeStale = null; _homeShift = null; homeRestPending = false;
         if (d.error === 'unregistered') showErr('登録が見つかりません<br><small>グループLINEで #登録 名前 を送ってください</small>');
-        else if (d.error === 'retired') showErr('🚫 ご利用いただけません<br><small>' + _e(d.message || 'このアカウントは退職済みのためご利用いただけません。') + '</small>');
+        else if (d.error === 'retired') showErr('🚫 ご利用いただけません<br><small>' + _e(d.message || 'このアカウントは退職済みのためご利用いただけません。') + '</small>'
+          + (typeof syOpenCopies_ === 'function' && !adminViewAs && !previewMode ? '<br><button id="sy-retired-copies" onclick="syOpenCopies_()" style="margin-top:16px;padding:10px 18px;background:#241d10;color:#e6cf95;border:1px solid #8a6d3a;border-radius:8px;font-size:14px;cursor:pointer">📜 同意した誓約書・申し出の控え</button>' : '')); // 📜SEIYAKU：退職した人も控えだけは見られる（ボス決定 12/5・サーバは tab=seiyaku だけ通す）
         else showErr('🚫 アクセスできません<br><small>' + (d.message || 'このアカウントではポータルをご利用いただけません。') + '</small>');
         return;
       }
