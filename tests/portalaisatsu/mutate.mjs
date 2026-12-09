@@ -19,7 +19,12 @@ const M = [
   ['連打の止め（板を閉じる・送信中）を両方外す', "  if (yoyakuWantBusy[rowIdx]) return;\n  var r = null;\n  for (var i = 0; i < yoyakuRsvs.length; i++) if (yoyakuRsvs[i].rowIdx === rowIdx) r = yoyakuRsvs[i];\n  var ce = document.getElementById('aisatsu-comment');\n  var comment = ce ? String(ce.value || '').trim() : '';\n  aisatsuClose_();\n  if (!r) return;",
     "  var r = null;\n  for (var i = 0; i < yoyakuRsvs.length; i++) if (yoyakuRsvs[i].rowIdx === rowIdx) r = yoyakuRsvs[i];\n  var ce = document.getElementById('aisatsu-comment');\n  var comment = ce ? String(ce.value || '').trim() : '';\n  if (!r) return;"],
   ['一言の前後の空白を落とさない', "  var comment = ce ? String(ce.value || '').trim() : '';\n  aisatsuClose_();", "  var comment = ce ? String(ce.value || '') : '';\n  aisatsuClose_();"],
-  ['送るボタンを最初から押せる', "class=\"ais-send\" disabled onclick", "class=\"ais-send\" onclick"]
+  ['送るボタンを最初から押せる', "class=\"ais-send\" disabled onclick", "class=\"ais-send\" onclick"],
+  ['💺タブに🙋着席希望を戻す', "\"setSeatReqType(\\'NG\\')\">🚫 NG</button>'\n", "\"setSeatReqType(\\'NG\\')\">🚫 NG</button>'\n    + '<button class=\"req-filter-btn' + (seatReqType === '希望' ? ' active' : '') + '\" onclick=\"setSeatReqType(\\'希望\\')\">🙋 着席希望</button>'\n"],
+  ['💺タブの既定を🙋（希望）のままにする', "var seatReqType = 'キャスト希望';", "var seatReqType = '希望';"],
+  ['💺タブの既定を🚫NG にする', "var seatReqType = 'キャスト希望';", "var seatReqType = 'NG';"],
+  ['💺タブのあいさつの案内を消す', "お客様へのあいさつは、予約のカードの「👋 あいさつに行きたい」から送れます。", ""],
+  ['💺タブの NG・キャスト希望の送る形を変える（rsvDate を付ける）', "type: seatReqType, targets: targets, storeWide: storeWide, comment: comment })", "type: seatReqType, targets: targets, storeWide: storeWide, comment: comment, rsvDate: yoyakuDateStr(yoyakuDate) })"]
 ];
 const tot = (s) => { const m = /TOTAL=(\d+) FAIL=(\d+)/.exec(s); return m ? { total: +m[1], fail: +m[2] } : null; };
 const runOne = (mut, i) => spawnSync('node', [B, '--html', HTML, '--side', 'after', '--out', path.join(OUT, 'mut' + i)].concat(TMP ? ['--tmp', TMP] : []).concat(mut ? ['--mut', JSON.stringify(mut)] : []), { encoding: 'utf8', maxBuffer: 64 << 20 });

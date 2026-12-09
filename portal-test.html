@@ -5125,8 +5125,12 @@ function confirmKurofukuShift(ev) {
   });
 }
 
-// ---- 席リクエスト（NG／着席希望、本日限りで黒服LINEに即時通知） ----
-var seatReqType = '希望';   // 既定＝🙋着席希望（2026-08-25。従来はNGが既定で「つきたくない」が主役になっていた）
+// ---- 席リクエスト（NG／キャスト希望、本日限りで黒服LINEに即時通知） ----
+/* 👋AISATSU p7 2026-12-10 店舗管理者決定：🙋着席希望をこのタブから外した（理由なしで予約に立候補できる抜け道だった）。
+   お客様へのあいさつは予約カードの「👋 あいさつに行きたい」だけ（理由が必須）。タブから「希望」を送っても、サーバ（コード.js aisatsuOf_）が断る
+   ＝判定の正本はサーバ。画面はボタンを外しただけ。🚫NG・✋キャスト希望の送り方は何も変えていない。
+   既定は ✋キャスト希望：8/25 に既定を 🚫NG から外した理由（「つきたくない」が主役に見える）を守る＝残る2つのうち前向きな方・予約を選ぶ形も同じ方。 */
+var seatReqType = 'キャスト希望';   // 既定（2026-12-10〜。それまでは🙋着席希望、8/25 より前は🚫NG）
 var seatReqMode = 'rsv';   // 'rsv' = 本日の予約から選ぶ / 'store' = 店全体へのリクエスト
 var seatReqRsvs = null;    // 本日の予約一覧（タブを開くたびに再取得）
 var seatReqSelected = [];  // 選択中の予約 rowIdx 配列
@@ -5144,11 +5148,11 @@ function renderSeatRequest() {
     return;
   }
 
-  var html = '<div style="font-size:13px;color:#b09f74;margin-bottom:14px">本日限りのリクエストです。送信すると黒服LINEグループに即時通知されます。</div>';
+  var html = '<div style="font-size:13px;color:#b09f74;margin-bottom:14px">本日限りのリクエストです。送信すると黒服LINEグループに即時通知されます。</div>'
+    + '<div class="seatreq-aisatsu-note" style="font-size:12px;color:#94886a;margin:-6px 0 14px">お客様へのあいさつは、予約のカードの「👋 あいさつに行きたい」から送れます。</div>'; // 👋AISATSU p8 着席希望を外した案内
 
-  html += '<div class="req-filter">'
+  html += '<div class="req-filter">' // 👋AISATSU p8：🙋着席希望を外した（🚫NG と ✋キャスト希望の2つ）
     + '<button class="req-filter-btn' + (seatReqType === 'NG' ? ' active' : '') + '" onclick="setSeatReqType(\'NG\')">🚫 NG</button>'
-    + '<button class="req-filter-btn' + (seatReqType === '希望' ? ' active' : '') + '" onclick="setSeatReqType(\'希望\')">🙋 着席希望</button>'
     + '<button class="req-filter-btn' + (seatReqType === 'キャスト希望' ? ' active' : '') + '" onclick="setSeatReqType(\'キャスト希望\')">✋ キャスト希望</button>'
     + '</div>';
 

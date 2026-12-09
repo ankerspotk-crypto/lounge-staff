@@ -6,7 +6,7 @@
    ⛔外へは1本も出さない：GAS（script.google.com）・Worker（portal-edge）・LINE の SDK は Chrome の側で塞ぐ（Network.setBlockedURLs）。
    ・見るもの（after）：キャスト＝他の子の予約に「👋 あいさつに行きたい」・自分の予約／退店済みには出ない・押すと理由の板（理由を選ぶまで送れない）・
      理由ありで1通だけ送る（連打・2度押し）・送信中→送信済み・取消・エラー／通信エラーで元に戻る・already。黒服・管理者・休職中には出ない。
-     💺席リクエストのタブ（🙋着席希望）は今までどおり押せて、送る形（rsvDate・aisatsu なし）が前の版と同じ。
+     💺席リクエストのタブは🙋着席希望が無い（🚫NG と ✋キャスト希望の2つ・既定は✋）。🚫NG・✋キャスト希望の送る形は前の版と同じ。
    ・before＝前の版（今の本番）で同じ世界を開き、ボタンの文字・押すと prompt・💺タブの送る形を控える（比べの前提）。
    ・--shots で スマホ（390×844・DPR3）・iPad 横（1180×820・DPR2）・iPad 縦（820×1180・DPR2）の写真を撮る。
 ============================================================================ */
@@ -236,16 +236,34 @@ try {
     }
     await P.s('Emulation.setDeviceMetricsOverride', SIZES.phone);
   }
-  // 💺席リクエストのタブ（🙋着席希望）＝前の版と同じ・キャストが押せる
-  await P.ev(asRole('キャスト')); await sleep(300); await P.ev(reset);
-  await P.ev("switchTab('seatreq'); 1"); await sleep(500);
-  const st = await P.ev("(function(){ var c = document.getElementById('content'); return { t: c.innerText, act: Array.prototype.map.call(c.querySelectorAll('.req-filter-btn.active'), function(b){ return b.innerText.trim(); }) }; })()");
-  ok(/🙋 着席希望/.test(st.t) && st.act.indexOf('🙋 着席希望') >= 0 && /📣 黒服に送信/.test(st.t), '💺席リクエストのタブ：キャストに🙋着席希望が出ていて既定（押せる）', JSON.stringify(st.act));
-  if (SHOTS) await P.shot(SIDE + '_seatreq_phone');
-  await P.ev("toggleSeatReqRsv(5); document.getElementById('seatreq-comment').value = '早めに'; submitSeatRequest(); 1"); await sleep(300);
-  const w2 = await P.ev(W);
-  results.seatreqPost = w2.posts[0] || null;
-  ok(w2.posts.length === 1 && w2.posts[0] && w2.posts[0].type === '希望' && !('rsvDate' in w2.posts[0]) && !('aisatsu' in w2.posts[0]), '💺タブの🙋着席希望の送る形：種別 希望・rsvDate なし・aisatsu なし（サーバはタブの道として今までどおり通す）', JSON.stringify(w2.posts));
+  // 💺席リクエストのタブ：after＝🙋着席希望が無い（🚫NG と ✋キャスト希望の2つ・既定は✋）／before＝🙋が既定。🚫NG・✋キャスト希望の送る形は両方の版で同じ
+  const ST = "(function(){ var c = document.getElementById('content'); var f = c.querySelector('.req-filter'); return { t: c.innerText, btns: f ? Array.prototype.map.call(f.querySelectorAll('.req-filter-btn'), function(b){ return b.innerText.trim(); }) : [], act: Array.prototype.map.call(c.querySelectorAll('.req-filter-btn.active'), function(b){ return b.innerText.trim(); }) }; })()";
+  const openSeat = async () => { await P.ev(asRole('キャスト')); await sleep(300); await P.ev(reset); await P.ev("switchTab('seatreq'); 1"); await sleep(500); return (await P.ev(ST)) || { t: '', btns: [], act: [] }; };
+  let st = await openSeat();
+  results.seatreqTab = { btns: st.btns, act: st.act };
+  if (SIDE === 'before') {
+    ok(/🙋 着席希望/.test(st.t) && st.act.indexOf('🙋 着席希望') >= 0, '前の版：💺タブに🙋着席希望が出ていて既定（比べの前提）', JSON.stringify(st.act));
+  } else {
+    ok(JSON.stringify(st.btns) === JSON.stringify(['🚫 NG', '✋ キャスト希望']) && !/着席希望/.test(st.t) && !/setSeatReqType\('希望'\)/.test(await P.ev("document.getElementById('content').innerHTML") || ''), '💺タブ：選べるのは🚫NG と ✋キャスト希望の2つだけ（🙋着席希望は無い）', JSON.stringify(st.btns));
+    ok(JSON.stringify(st.act) === JSON.stringify(['✋ キャスト希望']) && /対象の予約を選択/.test(st.t) && /予約のカードの「👋 あいさつに行きたい」から送れます/.test(st.t) && /📣 黒服に送信/.test(st.t), '💺タブ：開いたときの既定は✋キャスト希望・予約を選ぶ形・あいさつはカードからと案内', JSON.stringify([st.act, st.t.slice(0, 120)]));
+  }
+  if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await openSeat(); await P.shot(SIDE + '_seatreq_' + sz); }
+  await P.s('Emulation.setDeviceMetricsOverride', SIZES.phone);
+  const TG5 = [{ rowIdx: 5, time: '20:25', customer: '鈴木', table: '2F ボックス1' }];
+  const form = (p) => p ? { action: p.action, type: p.type, targets: p.targets, storeWide: p.storeWide, comment: p.comment, rsvDate: 'rsvDate' in p, aisatsu: 'aisatsu' in p } : null;
+  const want = (type, storeWide, targets) => ({ action: 'sendCastSeatRequest', type, targets, storeWide, comment: '早めに', rsvDate: false, aisatsu: false });
+  const sendSeat = async (prep) => { await openSeat(); await P.ev(prep + "; 1"); await sleep(150); await P.ev("var c = document.getElementById('seatreq-comment'); if (c) c.value = '早めに'; submitSeatRequest(); 1"); await sleep(300); return (await P.ev(W)) || { posts: [], confirms: [] }; };
+  results.seatreqPosts = {};
+  let w2 = await sendSeat("setSeatReqType('キャスト希望'); toggleSeatReqRsv(5)");
+  results.seatreqPosts.cast = form(w2.posts[0]);
+  ok(w2.posts.length === 1 && JSON.stringify(form(w2.posts[0])) === JSON.stringify(want('キャスト希望', false, TG5)) && /^✋ キャスト希望：/.test(w2.confirms[0] || ''), '✋キャスト希望の送る形（種別・対象・コメント・rsvDate なし）は今までどおり', JSON.stringify([w2.posts, w2.confirms]));
+  w2 = await sendSeat("setSeatReqType('NG'); setSeatReqMode('rsv'); toggleSeatReqRsv(5)");
+  results.seatreqPosts.ng = form(w2.posts[0]);
+  ok(w2.posts.length === 1 && JSON.stringify(form(w2.posts[0])) === JSON.stringify(want('NG', false, TG5)) && /^🚫 NG：/.test(w2.confirms[0] || ''), '🚫NG（予約から）の送る形は今までどおり', JSON.stringify([w2.posts, w2.confirms]));
+  w2 = await sendSeat("setSeatReqType('NG'); setSeatReqMode('store')");
+  results.seatreqPosts.ngStore = form(w2.posts[0]);
+  ok(w2.posts.length === 1 && JSON.stringify(form(w2.posts[0])) === JSON.stringify(want('NG', true, [])) && /^🚫 NG：店全体/.test(w2.confirms[0] || ''), '🚫NG（店全体へ）の送る形は今までどおり', JSON.stringify([w2.posts, w2.confirms]));
+  await P.ev("setSeatReqMode('rsv'); 1");
   await P.close();
 } catch (e) {
   ok(false, '⛔途中で例外（残りは走っていない）', e && e.stack);
