@@ -304,6 +304,20 @@ header h1 { font-size: 17px; font-weight: 600; }
   background: #1b1710; border: 1px solid #4a3a1e; color: #d8c9a8; }
 .yoyaku-card .yc-want.on { background: #241d10; border-color: #9a7a3e; color: #efe4cd; }
 .yoyaku-card .yc-want[disabled] { opacity: .55; cursor: default; }
+/* 👋AISATSU p1 あいさつの理由を選ぶ板（.overlay の下から出す・色は .picker と同じ）。一言の欄は 16px＝iPhone で押したときに画面が拡大しない */
+.ais-sheet { background: #16130d; border-radius: 18px 18px 0 0; width: 100%; box-sizing: border-box; max-height: 88vh; overflow-y: auto;
+  padding: 18px 16px 30px; padding-bottom: max(30px, env(safe-area-inset-bottom)); border-top: 1px solid #33291a; }
+.ais-title { font-size: 16px; font-weight: 700; color: #f2ead9; }
+.ais-target { font-size: 12px; color: #b8a67c; margin: 4px 0 14px; }
+.ais-q { font-size: 12px; font-weight: 700; color: #e6cf95; margin-bottom: 8px; }
+.ais-opt { display: block; width: 100%; box-sizing: border-box; text-align: left; margin-bottom: 8px; padding: 13px 12px; border-radius: 10px;
+  font-size: 14px; background: #1b1710; border: 1px solid #33291a; color: #efe4cd; cursor: pointer; }
+.ais-opt.chosen { background: #241d10; border-color: #b8934e; color: #f3dc9a; font-weight: 700; }
+.ais-comment { display: block; width: 100%; box-sizing: border-box; min-height: 54px; padding: 9px 10px; border-radius: 8px; resize: vertical;
+  background: #0f0d09; border: 1px solid #33291a; color: #efe4cd; font-size: 16px; line-height: 1.5; font-family: inherit; }
+.ais-note { font-size: 11px; color: #94886a; margin: 10px 0 12px; line-height: 1.6; }
+.ais-send { width: 100%; padding: 14px; border-radius: 12px; border: none; background: #b8934e; color: #f2ead9; font-size: 15px; font-weight: 700; cursor: pointer; }
+.ais-send[disabled] { background: #2a2418; color: #8d7c56; cursor: default; }
 .yb { font-size: 10px; padding: 2px 8px; border-radius: 7px; font-weight: 600; }
 .yb-seat { background: #0a1428; color: #e6cf95; border: 1px solid #3a2e18; }
 .yb-pax  { background: #1b1710; color: #cbb98a; border: 1px solid #33291a; }
@@ -6267,8 +6281,16 @@ function renderYoyakuList() {
   return stats + cards;
 }
 
-/* ---- ✋つきたい（キャストが予約に立候補する。2026-08-25 ボス依頼） ----
-   送信先＝既存のキャストリクエスト台帳＋黒服LINE＋軍師の📣一覧（種別='希望'＝着席希望）。
+/* ---- 👋あいさつに行きたい（キャストが予約のお客様へ「あいさつに行きたい」と黒服に伝える） ----
+   2026-08-25 に「✋このお客様につきたい」として作り、👋AISATSU p2 2026-12-10 店舗管理者決定で作り替えた。
+   この機能は「知っている・連絡先を交換しているお客様に、あいさつに行きたい」と伝えるためのもの。ただ席につきたいだけの送信が来ていた
+   （11月以降の12件が同じキャスト・12/9 の夜中に先の予約へ9件まとめて・一言0件・半分は他のキャストの同伴）。
+   ・押すと理由を選ばせる（連絡先を交換している／前に席についたことがある／知り合い）。理由を選ばないと送れない。一言は任意。
+   ・送る形＝今までと同じ sendCastSeatRequest（種別 希望・rsvDate 付き）＋ aisatsu（理由のキー）。理由の言葉の正本はサーバ（AISATSU_REASONS_）。
+     サーバも理由の無いカードの送信を断る（端末に残った古い画面には「読み込み直して」と返る）。
+   ・決めるのは今までどおり当日の黒服。キャストへの返事の仕組みは無い。
+   ・送信済み（yoyakuMyWants）は前からの「つきたい」の行も含む（ポータルの Worker の myWants は行番号だけ＝新旧を分けられない）＝どちらも「あいさつ 送信済み」と出す。
+   送信先＝既存のキャストリクエスト台帳＋黒服LINE＋軍師の📣一覧（種別='希望'のまま・コメントの頭に「👋あいさつ（理由）」）。
    ⚠️出す相手はキャスト本人だけ＝黒服・管理者には出さない（予約タブは全員が見るタブのため自前でrole判定が要る）。 */
 function yoyakuCanWant_(r) {
   if (onLeave) return false;
@@ -6288,7 +6310,7 @@ function yoyakuWantBtn_(r) {
   return '<div class="yc-want-row" onclick="event.stopPropagation()">'
     + '<button class="yc-want' + (on ? ' on' : '') + '"' + (busy ? ' disabled' : '')
     + ' onclick="yoyakuToggleWant(' + r.rowIdx + ',event)">'
-    + (busy ? '送信中…' : on ? '✋ つきたい 送信済み（タップで取消）' : '✋ このお客様につきたい')
+    + (busy ? '送信中…' : on ? '👋 あいさつ 送信済み（タップで取消）' : '👋 あいさつに行きたい') // 👋AISATSU p3
     + '</button></div>';
 }
 
@@ -6309,7 +6331,7 @@ function yoyakuToggleWant(rowIdx, ev) {
   var done = function(){ delete yoyakuWantBusy[rowIdx]; renderYoyaku(); };
 
   if (on) {
-    if (!confirm('「' + label + 'につきたい」を取り消します。よろしいですか？')) return;
+    if (!confirm('「' + label + 'へのあいさつ」を取り消します。よろしいですか？')) return; // 👋AISATSU p4
     yoyakuWantBusy[rowIdx] = 1; renderYoyaku();
     gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify({
       action: 'cancelCastSeatRequest', userId: userId, rowIdx: rowIdx, rsvDate: dateStr }) })
@@ -6323,19 +6345,87 @@ function yoyakuToggleWant(rowIdx, ev) {
     return;
   }
 
-  var comment = prompt('✋「' + label + 'につきたい」を黒服に伝えます。\n理由や一言があれば入れてください（任意・空のままでOK）\n※ やめる場合はキャンセル', '');
-  if (comment === null) return;
+  aisatsuOpen_(rowIdx, dateStr, label); // 👋AISATSU p5：理由を選ぶ板を開く（送るのは板の「黒服に伝える」から）
+}
+
+/* 👋AISATSU p5 理由を選ぶ板。理由のキーと見出しだけを持つ（言葉の正本はサーバ AISATSU_REASONS_）。
+   ⚠️板は開いてから 0.4 秒は押しても効かない＝カードのボタンを2度押ししたとき、2度目が板の上の理由に当たって勝手に選ばれないように。
+   ⚠️送るのは1回だけ：送る前に板を閉じる（ボタンごと消える）＋予約行ごとの yoyakuWantBusy（成功・エラー応答・通信エラーの全部で外す）。 */
+var AISATSU_OPTS_ = [
+  { k: 'contact', i: '📱', t: '連絡先を交換している' },
+  { k: 'seated', i: '🪑', t: '前に席についたことがある' },
+  { k: 'acquaint', i: '🤝', t: '知り合い' }
+];
+var aisatsuPick = null; // 開いている板 { rowIdx, dateStr, label, reason, at }
+var AISATSU_ARM_MS_ = 400;
+function aisatsuArmed_() { return !!aisatsuPick && (Date.now() - aisatsuPick.at) >= AISATSU_ARM_MS_; }
+function aisatsuSheetEl_() {
+  var el = document.getElementById('aisatsu-overlay');
+  if (el) return el;
+  el = document.createElement('div');
+  el.className = 'overlay'; el.id = 'aisatsu-overlay';
+  el.addEventListener('click', function(e){ if (e.target === el && aisatsuArmed_()) aisatsuClose_(); });
+  document.body.appendChild(el);
+  return el;
+}
+function aisatsuOpen_(rowIdx, dateStr, label) {
+  aisatsuPick = { rowIdx: rowIdx, dateStr: dateStr, label: label, reason: '', at: Date.now() };
+  var el = aisatsuSheetEl_();
+  el.innerHTML = '<div class="ais-sheet" onclick="event.stopPropagation()">'
+    + '<div class="ais-title">👋 あいさつに行きたい</div>'
+    + '<div class="ais-target">' + esc(label) + '　' + esc(yoyakuDateDisplay(yoyakuDate)) + '</div>'
+    + '<div class="ais-q">このお客様とは？（必ず1つ選んでください）</div>'
+    + AISATSU_OPTS_.map(function(o){
+        return '<button type="button" class="ais-opt" data-k="' + o.k + '" onclick="aisatsuChoose_(\'' + o.k + '\')">' + o.i + ' ' + esc(o.t) + '</button>';
+      }).join('')
+    + '<div class="ais-q" style="margin-top:12px">一言（任意）</div>'
+    + '<textarea id="aisatsu-comment" class="ais-comment" maxlength="200" placeholder="例：前回のお礼を伝えたい"></textarea>'
+    + '<div class="ais-note">行けるかどうかは当日、黒服が決めます（返事はありません）。</div>'
+    + '<button type="button" id="aisatsu-send" class="ais-send" disabled onclick="aisatsuSend_()">理由を選んでください</button>'
+    + '<button type="button" class="picker-cancel" onclick="aisatsuClose_()">やめる</button>'
+    + '</div>';
+  el.classList.add('show');
+}
+function aisatsuChoose_(k) {
+  if (!aisatsuArmed_()) return;
+  var ok = AISATSU_OPTS_.some(function(o){ return o.k === k; });
+  if (!ok) return;
+  aisatsuPick.reason = k;
+  var el = document.getElementById('aisatsu-overlay');
+  if (!el) return;
+  Array.prototype.forEach.call(el.querySelectorAll('.ais-opt'), function(b){ b.classList.toggle('chosen', b.getAttribute('data-k') === k); });
+  var s = document.getElementById('aisatsu-send');
+  if (s) { s.disabled = false; s.textContent = '黒服に伝える'; }
+}
+function aisatsuClose_() {
+  aisatsuPick = null;
+  var el = document.getElementById('aisatsu-overlay');
+  if (el) { el.classList.remove('show'); el.innerHTML = ''; }
+}
+function aisatsuSend_() {
+  var p = aisatsuPick;
+  if (!p || !aisatsuArmed_()) return;
+  if (!p.reason) { alert('あいさつに行きたい理由を選んでください'); return; } // 理由なしは送らない（ボタンも押せない形にしてある）
+  var rowIdx = p.rowIdx;
+  if (yoyakuWantBusy[rowIdx]) return;
+  var r = null;
+  for (var i = 0; i < yoyakuRsvs.length; i++) if (yoyakuRsvs[i].rowIdx === rowIdx) r = yoyakuRsvs[i];
+  var ce = document.getElementById('aisatsu-comment');
+  var comment = ce ? String(ce.value || '').trim() : '';
+  aisatsuClose_();
+  if (!r) return;
+  var done = function(){ delete yoyakuWantBusy[rowIdx]; renderYoyaku(); };
   yoyakuWantBusy[rowIdx] = 1; renderYoyaku();
   gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify({
     action: 'sendCastSeatRequest', userId: userId, type: '希望', storeWide: false,
-    rsvDate: dateStr, comment: String(comment || '').trim(),
+    rsvDate: p.dateStr, comment: comment, aisatsu: p.reason,
     targets: [{ rowIdx: rowIdx, time: r.time, customer: r.customer, table: r.table || '未定' }] }) })
   .then(function(x){ return x.json(); })
   .then(function(d){
     if (!d.ok) { done(); alert('エラー: ' + (d.error || '不明')); return; }
     if (yoyakuMyWants.indexOf(rowIdx) < 0) yoyakuMyWants.push(rowIdx);
     done();
-    alert('黒服に伝えました');
+    alert(d.already ? 'このお客様へのあいさつは、もう黒服に伝えてあります' : '黒服に伝えました（行けるかどうかは当日、黒服が決めます）');
   })
   .catch(function(){ done(); alert('通信エラー'); });
 }
