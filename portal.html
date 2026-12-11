@@ -669,7 +669,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-10a'; /* 👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-11w'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -1916,6 +1916,7 @@ function menuBtn(key) {
   if ((onLeave || (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_())) && key === 'stats') s = { t: '給与明細', i: s.i }; // 👔 黒服も給与明細だけ
   // お知らせボタンは未読件数を赤バッジで表示（見る側が一目で未読を判断できる）
   var badge = '';
+  if (key === 'wasure' && typeof wasureBadge_ === 'function') badge = wasureBadge_(); /* 🧳WASURE b1 保管中の件数（届いたら wasureBadgePaint_ がその場で書き換える） */
   if (key === 'board') {
     var un = noticeUnread().length;
     if (un) badge = '<span style="position:absolute;top:10px;right:10px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;background:#c0405a;color:#fff;border-radius:10px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">' + un + '</span>';
@@ -1950,6 +1951,7 @@ function homeMenu() {
   //   ⚠️キャスト表示中は adminPriv()=false ＝ プレビュー対象が黒服のときだけ出る（本人と同じ挙動）
   if (!onLeave && (adminPriv() || staffRole === '黒服社員' || staffRole === '黒服バイト' || staffRole === '黒服')) castKeys.push('skill');
   if (typeof kuroOnlyNow_ === 'function' && kuroOnlyNow_()) castKeys = castKeys.filter(function(k){ return KURO_KEYS.indexOf(k) >= 0; }); // 👔 黒服＝お知らせ・シフト提出・給与明細・スキルテストの4つだけ
+  if (typeof wasureMenuKey_ === 'function') wasureMenuKey_(castKeys); /* 🧳WASURE m1 忘れ物（休職中は出さない・黒服も出す＝使えるかの正本はサーバ）。件数のバッジを取りに行く（60秒は覚える） */
   var html = '<div style="font-size:12px;color:#b09f74;letter-spacing:.5px;margin:8px 2px 10px">メニュー</div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' + castKeys.map(menuBtn).join('') + '</div>';
   if (adminPriv()) {
@@ -2007,6 +2009,7 @@ function switchTab(tab) {
   switchTabActive(tab);
   if (tab === 'home') { renderHome(); return; }
   if (tab === 'board') { loadBoard(); return; }
+  if (tab === 'wasure') { if (typeof wasureOpen_ === 'function') wasureOpen_(); return; } /* 🧳WASURE s1 忘れ物の掲示板（キャストを選ぶ前の店舗管理者でも開ける） */
   if (tab === 'stats') { renderStats(); return; }
   if (tab === 'kyuritsu') { renderKyuritsu(); return; }
   if (tab === 'seatreq') { seatReqRsvs = null; seatReqSelected = []; renderSeatRequest(); return; }
@@ -2040,6 +2043,7 @@ function renderTab(tab) {
   if (!ghostAllows_(tab)) { switchTabActive(tab); renderGhostNotice(tab); return; }
   if (tab === 'home') { renderHome(); return; }
   if (tab === 'stats') { renderStats(); return; }
+  if (tab === 'wasure') { if (typeof wasureRetab_ === 'function') wasureRetab_(); return; } /* 🧳WASURE r1 ホームの答えが後から届いても忘れ物の画面を塗り潰さない（キャストを選ぶ前の店舗管理者も） */
   if (isAdmin && !adminViewAs) {
     setContent('<div style="text-align:center;color:#94886a;padding:60px 0;font-size:14px">上のドロップダウンからキャストを選択してください</div>');
     return;
@@ -6195,6 +6199,506 @@ function cancelBirthdayWeek() {
     .then(function(d){ if (!d.ok) { alert(d.error || '取り下げに失敗しました'); return; } loadBirthday(); })
     .catch(function(){ alert('通信エラーが発生しました'); });
 }
+
+/* 🧳WASURE 2026-12-11 */
+/* ===== 🧳 忘れ物の掲示板（2026-12-11 ボス「ポータルサイトに、忘れ物（店内・車内）の掲示板みたいなの作って」）ここから =====
+   決裁フロー（ボス決定）：載せたらすぐ全員に出す（事前の確認なし）／返却済み・処分の確定は店舗管理者だけ。
+   ⭐判定はサーバだけ（GAS wasuremono.js）＝状態・保管期限切れ・一覧に出すか・だれが何を押せるか。画面は答えの印（canClaim／canPhoto／canResolve／canReopen・expired）を描くだけ。
+   ⭐店舗管理者の操作は adminPriv() のときだけ出す（👤キャスト表示のプレビュー中は出さない＝サーバも pv=1 のとき店舗管理者の中身を返さない）。
+     プレビュー中は「載せる」「心当たりあり」も押せない（見え方の確認だけ）。
+   ⭐写真は端末で縮めてから1枚ずつ送る（ポータルの速い入口は POST の本文が 64KB まで）。財布・カード・スマホの画面の中身は写さない注意を出す。
+   ⭐件数のバッジ＝別の小さな依頼（tab=wasure&lite=1）・60秒は覚える。ホームの答え・端末の3日の覚え（HOME_CACHE_VER）には入れない。
+   ⚠️古い GAS（tab=wasure を知らない）＝答えに wasure:1 が無い＝使わない（「まだ使えません」を出し、10分は取り直さない）。
+   ⛔LINE への通知はしない。⛔スタッフに出す文に「ボス」と書かない（店舗管理者）。 */
+/* ⚠️起き上がりの順番：このかたまりはスクリプトの後ろの方にある。端末の覚えでホームを先に描く道（#u= の試験の入口など）は
+   ここより前で homeMenu／menuBtn／renderTab を呼びうる＝var の値はまだ入っていない。だから中身は wmInit_() で「使う時に」作る（2回目からは何もしない）。 */
+var WM_COUNT_FRESH_MS = 60000, WM_OFF_MS = 600000, WM_PHOTO_B64_MAX = 56000, WM_OFF_TXT = '忘れ物の掲示板はまだ使えません（準備中）。少し時間をおいて開き直してください。';   // 件数を覚える60秒／古い GAS と分かったら10分は取り直さない／写真1枚の base64 の上限（速い入口 64KB の内側）
+var _wm;
+function wmInit_() {
+  if (_wm) return _wm;
+  if (typeof SECTIONS !== 'undefined' && SECTIONS && !SECTIONS.wasure) SECTIONS.wasure = { t: '忘れ物', i: '🧳' };
+  // 黒服も使える（PM 既定 12/11）。⭐使えるかの正本はサーバ（wasuremono.js WASURE_KURO_OK_）＝断られたら理由を出す
+  if (typeof KURO_KEYS !== 'undefined' && KURO_KEYS.indexOf('wasure') < 0) KURO_KEYS.push('wasure');
+  _wm = { key: '', list: null, at: 0, seq: 0, view: 'list', busy: false, msg: '', msgKind: '', form: null, photos: {}, photoReq: {},
+          count: null, countKey: '', countAt: 0, countReq: null, off: 0, sheet: null };
+  return _wm;
+}
+wmInit_();
+function wmE_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function wmKey_() { return String(userId || '') + '|' + (adminViewAs || '') + '|' + (previewMode ? 'p' : 'a'); }
+function wmUrl_(extra) {
+  var u = GAS_URL + '?action=portal&userId=' + encodeURIComponent(userId) + extra;
+  if (adminViewAs) u += '&viewAs=' + encodeURIComponent(adminViewAs);
+  return u;
+}
+function wmPreview_() { return !!(isAdmin && previewMode); }
+function wmMd_(ymd) { var m = String(ymd || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? (+m[1]) + '/' + (+m[2]) : ''; }
+function wmMdHm_(st) { var m = String(st || '').match(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/); return m ? (+m[1]) + '/' + (+m[2]) + ' ' + m[3] : wmMd_(st); }
+function wmToday_() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function wmAddDays_(ymd, n) { var p = ymd.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2] + n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function wmCss_() {
+  if (document.getElementById('wm-css')) return;
+  var st = document.createElement('style'); st.id = 'wm-css';
+  st.textContent = [
+    '.wm-head{display:flex;align-items:center;gap:8px;margin:6px 2px 6px}',
+    '.wm-head b{font-size:16px;color:#f2ead9}',
+    '.wm-pill{margin-left:auto;font-size:12px;padding:3px 11px;border-radius:10px;font-weight:700;background:#2a2213;color:#f3dc9a;border:1px solid #6e5a33}',
+    '.wm-lead{font-size:12px;color:#b8a67c;line-height:1.7;margin:0 2px 12px}',
+    '.wm-new{display:block;width:100%;box-sizing:border-box;padding:14px;border:none;border-radius:12px;background:linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:14px}',
+    '.wm-new[disabled]{background:#2a2418;color:#8d7c56;cursor:default}',
+    '.wm-card{background:linear-gradient(180deg,#191510,#120f09);border:1px solid rgba(214,183,120,.18);border-radius:14px;padding:13px 13px 12px;margin-bottom:11px;box-shadow:0 6px 16px rgba(0,0,0,.28)}',
+    '.wm-card.exp{border-color:#8a3a3a;box-shadow:0 0 0 1px rgba(170,70,70,.35) inset}',
+    '.wm-card.done{background:#100e0a;border-color:#2a2418;opacity:.62;box-shadow:none}',
+    '.wm-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
+    '.wm-chip{font-size:11px;padding:2px 9px;border-radius:9px;background:#241d10;color:#e6cf95;border:1px solid #4a3c22;white-space:nowrap}',
+    '.wm-chip.car{background:#14202a;color:#9cc4e4;border-color:#2c4458}',
+    '.wm-chip.exp{background:#3a1616;color:#ffb3b3;border-color:#7a3030;font-weight:700}',
+    '.wm-chip.left{background:transparent;border-color:transparent;color:#94886a;padding-left:2px}',
+    '.wm-chip.ret{background:#16351f;color:#7fd39c;border-color:#2c5a3a}',
+    '.wm-chip.dis{background:#2a2420;color:#b8a67c;border-color:#4a4036}',
+    '.wm-what{font-size:16px;font-weight:800;color:#f2ead9;margin:9px 0 3px;line-height:1.4;word-break:break-all}',
+    '.wm-note{font-size:13px;color:#cbb98a;line-height:1.6;word-break:break-all}',
+    '.wm-meta{font-size:11px;color:#8d8168;margin-top:8px}',
+    '.wm-ph{display:flex;gap:8px;margin-top:10px}',
+    '.wm-ph .t{width:86px;height:86px;border-radius:10px;background:#0f0d09;border:1px solid #33291a;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;color:#6f6650;cursor:pointer}',
+    '.wm-ph .t img{width:100%;height:100%;object-fit:cover}',
+    '.wm-claim{display:flex;align-items:center;gap:8px;margin-top:11px;padding-top:10px;border-top:1px solid #2a2418}',
+    '.wm-claim .n{font-size:12px;color:#b8a67c}',
+    '.wm-btn{margin-left:auto;padding:9px 14px;border-radius:10px;border:1px solid #8a6d3a;background:#241d10;color:#f3dc9a;font-size:13px;font-weight:700;cursor:pointer}',
+    '.wm-btn[disabled]{border-color:#3a3020;color:#7d6f50;background:#17130c;cursor:default}',
+    '.wm-done-mark{margin-left:auto;font-size:12px;color:#7fd39c;font-weight:700}',
+    '.wm-adm{margin-top:10px;padding:10px;border-radius:10px;background:#0f0d09;border:1px dashed #5a4a2a}',
+    '.wm-adm .h{font-size:11px;color:#c9a95f;font-weight:700;letter-spacing:.05em;margin-bottom:6px}',
+    '.wm-adm .c{font-size:12px;color:#efe4cd;line-height:1.7}',
+    '.wm-adm .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
+    '.wm-adm .acts button{flex:1 1 auto;padding:9px 8px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #4a3c22;background:#1b1710;color:#efe4cd}',
+    '.wm-adm .acts .ret{border-color:#2c5a3a;color:#9fe0b4}',
+    '.wm-adm .acts .dis{border-color:#5a4a36;color:#d8c49a}',
+    '.wm-adm .acts .can{border-color:#5a2c2c;color:#ffb3b3}',
+    '.wm-sec{font-size:12px;color:#94886a;letter-spacing:.05em;margin:20px 2px 9px}',
+    '.wm-empty{text-align:center;color:#94886a;padding:34px 0 26px;font-size:14px;line-height:1.8}',
+    '.wm-msg{font-size:13px;line-height:1.6;border-radius:10px;padding:10px 12px;margin-bottom:12px}',
+    '.wm-msg.ok{background:#12261a;color:#9fe0b4;border:1px solid #2c5a3a}',
+    '.wm-msg.ng{background:#2a1212;color:#ffb3b3;border:1px solid #6a2a2a}',
+    '.wm-msg.info{background:#1b1710;color:#e6cf95;border:1px solid #4a3c22}',
+    '.wm-f{background:#16130d;border:1px solid #33291a;border-radius:14px;padding:16px 14px}',
+    '.wm-f .l{font-size:12px;font-weight:700;color:#e6cf95;margin:14px 0 7px}',
+    '.wm-f .l:first-child{margin-top:0}',
+    '.wm-f .l small{font-weight:400;color:#94886a}',
+    '.wm-places{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    '.wm-places button{padding:13px 8px;border-radius:10px;font-size:14px;background:#1b1710;border:1px solid #33291a;color:#efe4cd;cursor:pointer}',
+    '.wm-places button.on{background:#241d10;border-color:#b8934e;color:#f3dc9a;font-weight:800}',
+    '.wm-in{display:block;width:100%;box-sizing:border-box;padding:11px 10px;border-radius:9px;background:#0f0d09;border:1px solid #33291a;color:#efe4cd;font-size:16px;font-family:inherit}',
+    'textarea.wm-in{min-height:64px;resize:vertical;line-height:1.5}',
+    '.wm-cnt{font-size:11px;color:#6f6650;text-align:right;margin-top:3px}',
+    '.wm-slots{display:flex;gap:10px}',
+    '.wm-slot{position:relative;width:104px;height:104px;border-radius:12px;border:1px dashed #6e5a33;background:#0f0d09;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#b8a67c;font-size:12px;cursor:pointer;overflow:hidden}',
+    '.wm-slot img{width:100%;height:100%;object-fit:cover}',
+    '.wm-slot .x{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:12px;background:rgba(0,0,0,.7);color:#fff;font-size:14px;line-height:24px;text-align:center}',
+    '.wm-warn{font-size:12px;color:#ffcf8a;background:#2a1f0e;border:1px solid #6e5320;border-radius:9px;padding:9px 10px;line-height:1.6;margin-top:9px}',
+    '.wm-by{font-size:12px;color:#b8a67c;margin-top:14px}',
+    '.wm-send{display:block;width:100%;margin-top:16px;padding:14px;border:none;border-radius:12px;background:#b8934e;color:#1a1409;font-size:15px;font-weight:800;cursor:pointer}',
+    '.wm-send[disabled]{background:#2a2418;color:#8d7c56;cursor:default}',
+    '.wm-back{display:block;width:100%;margin-top:10px;padding:12px;border-radius:12px;background:transparent;border:1px solid #33291a;color:#b8a67c;font-size:14px;cursor:pointer}',
+    // ⚠️WebKit（LINE の中の画面も）：ぼかし（backdrop-filter）付きのヘッダーが暗幕の上に透けて見える＝暗幕を自分の層にして（translateZ）上に重ねる
+    '#wm-ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.66);z-index:60;align-items:flex-end;-webkit-transform:translateZ(0);transform:translateZ(0)}',
+    '#wm-ov.show{display:flex}',
+    '#wm-ov .sh{background:#16130d;border-radius:18px 18px 0 0;width:100%;box-sizing:border-box;max-height:88vh;overflow-y:auto;padding:18px 16px 30px;padding-bottom:max(30px,env(safe-area-inset-bottom));border-top:1px solid #33291a}',
+    '#wm-ov .tt{font-size:16px;font-weight:800;color:#f2ead9}',
+    '#wm-ov .sub{font-size:12px;color:#b8a67c;margin:5px 0 12px;line-height:1.6}',
+    '#wm-ov .tx{font-size:13px;color:#efe4cd;line-height:1.8;margin-bottom:12px}',
+    '#wm-pv{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:61;align-items:center;justify-content:center;-webkit-transform:translateZ(0);transform:translateZ(0)}',
+    '#wm-pv.show{display:flex}',
+    '#wm-pv img{max-width:100%;max-height:100%}'
+  ].join('\n');
+  document.head.appendChild(st);
+  if (!document.getElementById('wm-ov')) {
+    var ov = document.createElement('div'); ov.id = 'wm-ov';
+    ov.onclick = function (ev) { if (ev.target === ov) wasureCloseSheet_(); };
+    document.body.appendChild(ov);
+    var pv = document.createElement('div'); pv.id = 'wm-pv';
+    pv.onclick = function () { pv.className = ''; pv.innerHTML = ''; };
+    document.body.appendChild(pv);
+  }
+}
+
+/* ── ホームのメニュー（homeMenu から）・件数のバッジ（menuBtn から） ── */
+function wasureMenuKey_(keys) {
+  wmInit_();
+  if (onLeave || keys.indexOf('wasure') >= 0 || !SECTIONS.wasure) return;   // 休職中はポータルの決まり（シフト提出・お知らせ・給与明細だけ）のまま出さない
+  keys.push('wasure');
+  wasureCountLoad_();
+}
+function wasureBadge_() {
+  wmInit_();
+  var n = (_wm.countKey === wmKey_() && _wm.count) ? _wm.count.keep : 0;
+  return '<span id="wm-badge" style="position:absolute;top:10px;right:10px;min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;background:#b8934e;color:#1a1409;border-radius:10px;font-size:12px;font-weight:800;align-items:center;justify-content:center;display:' + (n ? 'flex' : 'none') + '">' + (n || '') + '</span>';
+}
+function wasureBadgePaint_() {
+  wmInit_();
+  var el = document.getElementById('wm-badge'); if (!el) return;
+  var n = (_wm.countKey === wmKey_() && _wm.count) ? _wm.count.keep : 0;
+  el.textContent = n ? String(n) : ''; el.style.display = n ? 'flex' : 'none';
+}
+function wasureCountLoad_(force) {
+  wmInit_();
+  var key = wmKey_(), now = Date.now();
+  if (!userId) return;
+  if (_wm.off && now - _wm.off < WM_OFF_MS) return;
+  if (!force && _wm.countKey === key && now - _wm.countAt >= 0 && now - _wm.countAt < WM_COUNT_FRESH_MS) return;
+  if (_wm.countReq && _wm.countReq.key === key && now - _wm.countReq.at < 20000) return;
+  var req = { key: key, at: now }; _wm.countReq = req;
+  gasFetch(wmUrl_('&tab=wasure&lite=1')).then(function (r) { return r.json(); }).then(function (d) {
+    if (_wm.countReq !== req) return; _wm.countReq = null;
+    if (wmKey_() !== key) return;
+    if (!d || d.wasure !== 1 || !d.counts) {
+      // 古い GAS（tab=wasure を知らず既定の答え）・wasure_off＝10分は取り直さない／断られた（休職・誓約書など）＝60秒だけ覚える
+      if (!(d && d.ok === false && d.error) || d.error === 'wasure_off') _wm.off = Date.now();
+      _wm.countKey = key; _wm.countAt = Date.now(); _wm.count = null; wasureBadgePaint_(); return;
+    }
+    _wm.count = d.counts; _wm.countKey = key; _wm.countAt = Date.now(); wasureBadgePaint_();
+  }).catch(function () { if (_wm.countReq === req) _wm.countReq = null; });
+}
+
+/* ── 一覧 ── */
+function wasureOpen_() {
+  wmInit_(); wmCss_();
+  var key = wmKey_();
+  if (_wm.key !== key) { _wm.key = key; _wm.list = null; _wm.photos = {}; _wm.photoReq = {}; _wm.msg = ''; }
+  _wm.view = 'list';
+  wasureRender_();
+  wasureLoad_();
+}
+// renderTab から（ホームの答えが後から届いた・モードが替わった）：相手が同じなら持っている答えで描き直すだけ（もう1往復しない）
+function wasureRetab_() {
+  wmInit_();
+  if (_wm.key !== wmKey_()) { wasureOpen_(); return; }   // 読み込み中・失敗のときも描き直すだけ（読み込み中…／読み込み直す）＝取りに行くのは開いたときと［読み込み直す］だけ
+  wmCss_(); wasureRender_();
+}
+function wasureLoad_() {
+  var key = wmKey_(), seq = ++_wm.seq;
+  if (_wm.off && Date.now() - _wm.off < WM_OFF_MS && !_wm.list) { _wm.msg = WM_OFF_TXT; _wm.msgKind = 'info'; wasureRender_(); return; }   // 古い GAS と分かっている間は取りに行かない（重い既定の答えを何度も作らせない）
+  gasFetch(wmUrl_('&tab=wasure')).then(function (r) { return r.json(); }).then(function (d) {
+    if (seq !== _wm.seq || wmKey_() !== key || currentTab !== 'wasure') return;  // 古い答え・相手やタブが替わった＝描かない
+    wasureTake_(d, key);
+    if (_wm.view === 'list') wasureRender_();
+  }).catch(function () {
+    if (seq !== _wm.seq || wmKey_() !== key || currentTab !== 'wasure') return;
+    if (_wm.view === 'list') { _wm.msg = '通信できませんでした。下の［読み込み直す］をもう一度押してください。'; _wm.msgKind = 'ng'; wasureRender_(); }
+  });
+}
+// 答えを受け取る（一覧の GET と、書いた後の POST の答えの両方）。wasure:1 が無い答え＝使わない
+function wasureTake_(d, key) {
+  if (d && d.wasure === 1 && Array.isArray(d.items)) {
+    _wm.list = d; _wm.at = Date.now(); _wm.off = 0;
+    _wm.count = d.counts; _wm.countKey = key; _wm.countAt = Date.now();
+    return true;
+  }
+  if (d && d.ok === false && d.error && d.error !== 'wasure_off') { _wm.msg = d.message || ('使えませんでした（' + d.error + '）'); _wm.msgKind = 'ng'; return false; }
+  _wm.off = Date.now(); _wm.list = null; _wm.msg = WM_OFF_TXT; _wm.msgKind = 'info';
+  return false;
+}
+function wasureRender_() {
+  if (currentTab !== 'wasure') return;
+  if (_wm.view === 'new') { wasureRenderForm_(); return; }
+  var d = _wm.list, pv = wmPreview_();
+  var h = '<div class="wm-head"><span style="font-size:20px">🧳</span><b>忘れ物</b>'
+    + (d ? '<span class="wm-pill">保管中 ' + d.counts.keep + '</span>' : '') + '</div>'
+    + '<div class="wm-lead">店内・送りの車内で見つけた物の掲示板です。自分の物・持ち主に心当たりがあれば［心当たりあり］を押してください。店舗管理者が確かめてから返します。</div>';
+  if (_wm.msg) h += '<div class="wm-msg ' + (_wm.msgKind || 'info') + '">' + wmE_(_wm.msg) + '</div>';
+  h += '<button class="wm-new" onclick="wasureNew_()"' + ((pv || !d) ? ' disabled' : '') + '>＋ 忘れ物を載せる</button>';
+  if (pv) h += '<div class="wm-msg info">👤 キャスト表示のプレビュー中は、載せる・心当たりありは押せません（見え方の確認だけ）。</div>';
+  if (!d) {
+    h += '<div class="wm-empty">' + (_wm.off ? '' : '読み込み中…') + '</div>';
+    if (!_wm.off || _wm.msgKind === 'ng') h += '<button class="wm-back" onclick="wasureLoad_()">読み込み直す</button>';
+    setContent(h); return;
+  }
+  var keep = d.items.filter(function (x) { return x.status === 'keep'; });
+  var done = d.items.filter(function (x) { return x.status !== 'keep'; });
+  if (!keep.length) h += '<div class="wm-empty">いま保管中の忘れ物はありません。</div>';
+  h += keep.map(wasureCard_).join('');
+  if (done.length) {
+    h += '<div class="wm-sec">返却済み・処分（' + (d.doneDays || 7) + '日たつと一覧から消えます）</div>' + done.map(wasureCard_).join('');
+  }
+  setContent(h);
+  wasurePhotosPaint_();
+}
+function wasureCard_(x) {
+  var pv = wmPreview_(), adm = adminPriv() && !!_wm.list && _wm.list.admin;
+  var keep = x.status === 'keep';
+  var cls = 'wm-card' + (keep ? (x.expired ? ' exp' : '') : ' done');
+  var h = '<div class="' + cls + '" id="wm-c-' + wmE_(x.id) + '"><div class="wm-row">'
+    + '<span class="wm-chip' + (x.placeKey === 'car' ? ' car' : '') + '">' + (x.placeKey === 'car' ? '🚗 ' : '🏠 ') + wmE_(x.place || '') + '</span>'
+    + '<span class="wm-chip left">' + wmE_(wmMd_(x.found)) + ' に見つけた</span>';
+  if (keep && x.expired) h += '<span class="wm-chip exp">⚠ 保管期限切れ（処分予定）</span>';
+  else if (keep && x.left != null) h += '<span class="wm-chip left">保管 あと' + x.left + '日</span>';
+  if (x.status === 'returned') h += '<span class="wm-chip ret">返却済み ' + wmE_(wmMd_(x.doneDay)) + '</span>';
+  if (x.status === 'disposed') h += '<span class="wm-chip dis">処分 ' + wmE_(wmMd_(x.doneDay)) + '</span>';
+  h += '</div><div class="wm-what">' + wmE_(x.what) + '</div>';
+  if (x.note) h += '<div class="wm-note">' + wmE_(x.note) + '</div>';
+  if (x.photos > 0) {
+    h += '<div class="wm-ph">';
+    for (var n = 1; n <= x.photos; n++) h += '<div class="t" id="wm-t-' + wmE_(x.id) + '-' + n + '" onclick="wasurePhotoBig_(\'' + wmE_(x.id) + '\',' + n + ')">写真' + n + '</div>';
+    h += '</div>';
+  }
+  h += '<div class="wm-meta">載せた人：' + wmE_(x.by) + '・' + wmE_(wmMdHm_(x.at)) + '</div>';
+  if (keep) {
+    h += '<div class="wm-claim"><span class="n">🙋 心当たり ' + (x.claimCount || 0) + '人</span>';
+    if (x.claimed) h += '<span class="wm-done-mark">✓ 心当たりありを押しました</span>';
+    else if (x.canClaim) h += '<button class="wm-btn" onclick="wasureClaimAsk_(\'' + wmE_(x.id) + '\')"' + (pv ? ' disabled' : '') + '>心当たりあり</button>';
+    else if (x.mine) h += '<span class="wm-done-mark" style="color:#94886a;font-weight:400">自分で載せた物</span>';
+    h += '</div>';
+    if (x.canPhoto && !pv) h += '<button class="wm-back" style="margin-top:9px" onclick="wasurePhotoAdd_(\'' + wmE_(x.id) + '\')">📷 写真を足す（あと' + (2 - x.photos) + '枚）</button>';
+  }
+  if (adm) {
+    h += '<div class="wm-adm"><div class="h">店舗管理者だけに見えています</div>';
+    if (x.claims && x.claims.length) h += '<div class="c">🙋 ' + x.claims.map(function (c) { return wmE_(c.name) + '（' + wmE_(wmMdHm_(c.at)) + '）'; }).join('・') + '</div>';
+    else if (keep) h += '<div class="c" style="color:#94886a">心当たりを押した人はまだいません</div>';
+    if (!keep) h += '<div class="c">' + wmE_(x.status === 'returned' ? '返した相手' : '理由') + '：' + wmE_(x.doneNote || '—') + '（' + wmE_(x.doneBy || '') + '）</div>';
+    if (x.canResolve) h += '<div class="acts"><button class="ret" onclick="wasureResolveAsk_(\'' + wmE_(x.id) + '\',\'returned\')">返却済みにする</button><button class="dis" onclick="wasureResolveAsk_(\'' + wmE_(x.id) + '\',\'disposed\')">処分にする</button><button class="can" onclick="wasureResolveAsk_(\'' + wmE_(x.id) + '\',\'cancel\')">載せ間違いで取り消す</button></div>';
+    if (x.canReopen) h += '<div class="acts"><button onclick="wasureResolveAsk_(\'' + wmE_(x.id) + '\',\'reopen\')">保管中に戻す（押し間違いのとき）</button></div>';
+    h += '</div>';
+  }
+  return h + '</div>';
+}
+function wmItem_(id) { var d = _wm.list; if (!d) return null; for (var i = 0; i < d.items.length; i++) if (d.items[i].id === id) return d.items[i]; return null; }
+
+/* ── 写真（一覧の小さな絵は見えている物だけ取りに行く・覚えておく） ── */
+function wasurePhotosPaint_() {
+  var d = _wm.list; if (!d) return;
+  d.items.forEach(function (x) {
+    for (var n = 1; n <= (x.photos || 0); n++) {
+      var k = x.id + '-' + n, el = document.getElementById('wm-t-' + k);
+      if (!el) continue;
+      if (_wm.photos[k]) { el.innerHTML = '<img alt="" src="' + _wm.photos[k] + '">'; continue; }
+      wasurePhotoGet_(x.id, n);
+    }
+  });
+}
+function wasurePhotoGet_(id, n, then) {
+  var k = id + '-' + n, key = wmKey_();
+  if (_wm.photos[k]) { if (then) then(_wm.photos[k]); return; }
+  if (_wm.photoReq[k]) return;
+  _wm.photoReq[k] = 1;
+  gasFetch(wmUrl_('&tab=wasurephoto&id=' + encodeURIComponent(id) + '&n=' + n)).then(function (r) { return r.json(); }).then(function (d) {
+    delete _wm.photoReq[k];
+    if (wmKey_() !== key) return;
+    if (d && d.wasure === 1 && d.data) {
+      _wm.photos[k] = 'data:image/jpeg;base64,' + d.data;
+      var el = document.getElementById('wm-t-' + k); if (el) el.innerHTML = '<img alt="" src="' + _wm.photos[k] + '">';
+      if (then) then(_wm.photos[k]);
+    } else { var e2 = document.getElementById('wm-t-' + k); if (e2) e2.textContent = '読めません'; }
+  }).catch(function () { delete _wm.photoReq[k]; var e3 = document.getElementById('wm-t-' + k); if (e3) e3.textContent = '読めません'; });
+}
+function wasurePhotoBig_(id, n) {
+  wmCss_();
+  var pv = document.getElementById('wm-pv');
+  var show = function (src) { pv.innerHTML = '<img alt="" src="' + src + '">'; pv.className = 'show'; };
+  var k = id + '-' + n;
+  if (_wm.photos[k]) show(_wm.photos[k]); else wasurePhotoGet_(id, n, show);
+}
+// 端末で縮める：速い入口の 64KB に収まるまで（base64 で WM_PHOTO_B64_MAX 字以下）大きさと画質を下げる
+function wasureShrink_(file) {
+  return new Promise(function (resolve, reject) {
+    if (!file || !/^image\//.test(file.type || 'image/')) { reject(new Error('写真ではありません')); return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var steps = [[1024, .72], [900, .66], [800, .6], [720, .56], [640, .52], [560, .48], [480, .44], [400, .4]];
+      var cv = document.createElement('canvas'), ctx = cv.getContext('2d'), out = '';
+      for (var i = 0; i < steps.length; i++) {
+        var M = steps[i][0], w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (w > M || h > M) { if (w >= h) { h = Math.round(h * M / w); w = M; } else { w = Math.round(w * M / h); h = M; } }
+        cv.width = w; cv.height = h; ctx.drawImage(img, 0, 0, w, h);
+        out = cv.toDataURL('image/jpeg', steps[i][1]).split(',')[1] || '';
+        if (out && out.length <= WM_PHOTO_B64_MAX) break;
+      }
+      URL.revokeObjectURL(url);
+      if (!out || out.length > WM_PHOTO_B64_MAX) { reject(new Error('写真を小さくできませんでした')); return; }
+      resolve(out);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('写真を読めませんでした')); };
+    img.src = url;
+  });
+}
+
+/* ── 載せる ── */
+function wasureNew_() {
+  if (wmPreview_()) return;
+  var t = wmToday_();
+  _wm.form = { place: '', found: t, what: '', note: '', shots: [], rid: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10), err: '' };
+  _wm.view = 'new'; _wm.msg = '';
+  wasureRender_();
+}
+function wasureRenderForm_() {
+  var f = _wm.form, t = wmToday_();
+  if (!f) { _wm.view = 'list'; wasureRender_(); return; }
+  var me = (portalData && portalData.name) || userName || '';   // 載せた人は押した本人（店舗管理者が代理で選んでいる相手ではない＝サーバも押した本人の名前で書く）
+  var h = '<div class="wm-head"><span style="font-size:20px">🧳</span><b>忘れ物を載せる</b></div>'
+    + '<div class="wm-lead">載せるとすぐ全員のポータルに出ます。返却・処分は店舗管理者が決めます。</div>';
+  if (f.err) h += '<div class="wm-msg ng">' + wmE_(f.err) + '</div>';
+  h += '<div class="wm-f">'
+    + '<div class="l">場所</div><div class="wm-places">'
+    + '<button type="button" class="' + (f.place === 'store' ? 'on' : '') + '" onclick="wasureSetPlace_(\'store\')">🏠 店内</button>'
+    + '<button type="button" class="' + (f.place === 'car' ? 'on' : '') + '" onclick="wasureSetPlace_(\'car\')">🚗 送りの車内</button></div>'
+    + '<div class="l">見つけた日</div><input id="wm-found" class="wm-in" type="date" value="' + wmE_(f.found) + '" min="' + wmAddDays_(t, -365) + '" max="' + t + '" onchange="wasureFormIn_()" oninput="wasureFormIn_()" onclick="try{this.showPicker&&this.showPicker()}catch(e){}">'
+    + '<div class="l">何か <small>（例：黒いポーチ）</small></div><input id="wm-what" class="wm-in" type="text" maxlength="40" value="' + wmE_(f.what) + '" placeholder="例：黒いポーチ" oninput="wasureFormIn_()">'
+    + '<div class="l">一言 <small>（どこにあったか）</small></div><textarea id="wm-note" class="wm-in" maxlength="100" placeholder="例：2F BOX2 のソファの下" oninput="wasureFormIn_()">' + wmE_(f.note) + '</textarea><div class="wm-cnt" id="wm-note-n">' + Array.from(f.note).length + '/100</div>'
+    + '<div class="l">写真 <small>（任意・2枚まで）</small></div><div class="wm-slots">';
+  for (var i = 0; i < 2; i++) {
+    var s = f.shots[i];
+    if (s) h += '<div class="wm-slot"><img alt="" src="data:image/jpeg;base64,' + s + '"><span class="x" onclick="wasureShotDel_(' + i + ')">×</span></div>';
+    else if (i === f.shots.length) h += '<label class="wm-slot"><span style="font-size:22px">📷</span><span>写真' + (i + 1) + '</span><input type="file" accept="image/*" style="display:none" onchange="wasureShotPick_(this)"></label>';
+  }
+  h += '</div><div class="wm-warn">⚠ 財布・カード・スマホの画面などの<b>中身は写さないでください</b>（外側だけ）。</div>'
+    + '<div class="wm-by">載せた人：<b style="color:#f2ead9">' + wmE_(me) + '</b>（自動）</div>'
+    + '<button class="wm-send" id="wm-send" onclick="wasureSend_()"' + (_wm.busy ? ' disabled' : '') + '>' + (_wm.busy ? '送っています…' : '載せる') + '</button>'
+    + '<button class="wm-back" onclick="wasureBackList_()"' + (_wm.busy ? ' disabled' : '') + '>やめる</button></div>';
+  setContent(h);
+}
+function wasureFormIn_() {
+  var f = _wm.form; if (!f) return;
+  var a = document.getElementById('wm-found'), b = document.getElementById('wm-what'), c = document.getElementById('wm-note');
+  if (a) f.found = a.value; if (b) f.what = b.value; if (c) f.note = c.value;
+  var n = document.getElementById('wm-note-n'); if (n) n.textContent = Array.from(f.note).length + '/100';
+}
+function wasureSetPlace_(p) { wasureFormIn_(); if (_wm.form) { _wm.form.place = p; wasureRenderForm_(); } }
+function wasureShotDel_(i) { wasureFormIn_(); if (_wm.form) { _wm.form.shots.splice(i, 1); wasureRenderForm_(); } }
+function wasureShotPick_(inp) {
+  wasureFormIn_();
+  var file = inp.files && inp.files[0]; if (!file || !_wm.form) return;
+  var f = _wm.form;
+  wasureShrink_(file).then(function (b64) { if (_wm.form !== f) return; if (f.shots.length < 2) f.shots.push(b64); f.err = ''; wasureRenderForm_(); },
+    function (e) { if (_wm.form !== f) return; f.err = (e && e.message) || '写真を読めませんでした'; wasureRenderForm_(); });
+}
+function wasureBackList_() { if (_wm.busy) return; _wm.form = null; _wm.view = 'list'; wasureRender_(); }
+function wmPost_(body) {
+  body.userId = userId;
+  return gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+}
+function wasureSend_() {
+  if (_wm.busy || !_wm.form) return;
+  wasureFormIn_();
+  var f = _wm.form, key = wmKey_();
+  // 画面では空欄だけ先に知らせる（中身の決まり＝文字数・日付の範囲の正本はサーバ）
+  if (!f.place) { f.err = '場所（店内／送りの車内）を選んでください。'; wasureRenderForm_(); return; }
+  if (!f.found) { f.err = '見つけた日を選んでください。'; wasureRenderForm_(); return; }
+  if (!String(f.what).trim()) { f.err = '何か（例：黒いポーチ）を入れてください。'; wasureRenderForm_(); return; }
+  _wm.busy = true; f.err = ''; wasureRenderForm_();
+  wmPost_({ action: 'wasurePost', place: f.place, found: f.found, what: f.what, note: f.note, rid: f.rid }).then(function (d) {
+    if (wmKey_() !== key) { _wm.busy = false; return; }
+    if (!d || d.ok === false || !d.id) { _wm.busy = false; f.err = (d && d.message) || '載せられませんでした。もう一度お願いします。'; if (currentTab === 'wasure') wasureRenderForm_(); return; }
+    wasureTake_(d, key);
+    var id = d.id, shots = f.shots.slice(), sent = 0, failed = 0;
+    var next = function () {
+      if (!shots.length) {
+        _wm.busy = false; _wm.form = null; _wm.view = 'list';
+        _wm.msg = failed ? ('載せました。写真' + failed + '枚は送れませんでした。この品の［📷 写真を足す］からもう一度送れます。') : ('載せました' + (sent ? '（写真' + sent + '枚）' : '') + '。');
+        _wm.msgKind = failed ? 'ng' : 'ok';
+        if (currentTab === 'wasure') wasureRender_();
+        return;
+      }
+      var b64 = shots.shift();
+      wmPost_({ action: 'wasurePhoto', id: id, data: b64 }).then(function (p) {
+        if (p && p.ok !== false && p.wasure === 1) { sent++; wasureTake_(p, key); } else failed++;
+        next();
+      }, function () { failed++; next(); });
+    };
+    next();
+  }, function () {
+    _wm.busy = false;
+    // ⛔届いたか分からない＝同じ受付の印で送り直せば2つ目はできない（サーバが前の物を返す）
+    f.err = '通信が切れました。載ったか分からないので、もう一度［載せる］を押してください（二重にはなりません）。';
+    if (currentTab === 'wasure') wasureRenderForm_();
+  });
+}
+// 一覧から写真を足す（載せた人・店舗管理者・保管中・2枚まで＝サーバが決める）
+function wasurePhotoAdd_(id) {
+  if (wmPreview_() || _wm.busy) return;
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = function () {
+    var file = inp.files && inp.files[0]; if (!file) return;
+    var key = wmKey_();
+    _wm.busy = true; _wm.msg = '写真を送っています…'; _wm.msgKind = 'info'; wasureRender_();
+    wasureShrink_(file).then(function (b64) { return wmPost_({ action: 'wasurePhoto', id: id, data: b64 }); }).then(function (d) {
+      _wm.busy = false;
+      if (wmKey_() !== key) return;
+      if (d && d.ok !== false && d.wasure === 1) { wasureTake_(d, key); _wm.msg = '写真を足しました。'; _wm.msgKind = 'ok'; }
+      else { _wm.msg = (d && d.message) || '写真を送れませんでした。'; _wm.msgKind = 'ng'; }
+      wasureRender_();
+    }, function (e) { _wm.busy = false; _wm.msg = (e && e.message && !/fetch|network|Load failed/i.test(e.message)) ? e.message : '写真を送れませんでした。もう一度お願いします。'; _wm.msgKind = 'ng'; wasureRender_(); });
+  };
+  inp.click();
+}
+
+/* ── 下から出す板（心当たりあり・店舗管理者の操作） ── */
+function wasureCloseSheet_() { var ov = document.getElementById('wm-ov'); if (ov) { ov.className = ''; ov.innerHTML = ''; } _wm.sheet = null; }
+function wasureSheetHtml_(inner) { wmCss_(); var ov = document.getElementById('wm-ov'); ov.innerHTML = '<div class="sh">' + inner + '</div>'; ov.className = 'show'; }
+function wasureClaimAsk_(id) {
+  var x = wmItem_(id); if (!x || wmPreview_()) return;
+  _wm.sheet = { kind: 'claim', id: id, busy: false, err: '' };
+  wasureSheetPaint_();
+}
+function wasureResolveAsk_(id, kind) {
+  var x = wmItem_(id); if (!x || !adminPriv()) return;
+  _wm.sheet = { kind: kind, id: id, busy: false, err: '', note: '' };
+  wasureSheetPaint_();
+}
+var WM_KIND_ = {
+  returned: { t: '返却済みにする', q: 'だれに返しましたか', need: true, ph: '例：あかりさんに手渡し', btn: '返却済みにする', cls: '#2f6b45' },
+  disposed: { t: '処分にする', q: '処分の理由', need: true, ph: '例：保管期限を過ぎたため', btn: '処分にする', cls: '#7a6440' },
+  cancel: { t: '載せ間違いで取り消す', q: '理由（任意）', need: false, ph: '例：同じ物を2回載せた', btn: '取り消す', cls: '#7a3030', note: '一覧から消えます（台帳には残ります）。' },
+  reopen: { t: '保管中に戻す', q: '理由（任意）', need: false, ph: '例：押し間違い', btn: '保管中に戻す', cls: '#6e5a33', note: '押し間違えたときの戻しです。' }
+};
+function wasureSheetPaint_() {
+  var s = _wm.sheet; if (!s) return;
+  var x = wmItem_(s.id); if (!x) { wasureCloseSheet_(); return; }
+  var head = '<div class="sub">' + (x.placeKey === 'car' ? '🚗 ' : '🏠 ') + wmE_(x.place) + '・' + wmE_(wmMd_(x.found)) + ' に見つけた<br><b style="color:#f2ead9;font-size:14px">' + wmE_(x.what) + '</b></div>';
+  var err = s.err ? '<div class="wm-msg ng">' + wmE_(s.err) + '</div>' : '';
+  if (s.kind === 'claim') {
+    wasureSheetHtml_('<div class="tt">🙋 心当たりあり</div>' + head + err
+      + '<div class="tx">押すと、<b>あなたの名前と押した時刻</b>が店舗管理者に届きます（ほかのスタッフには人数だけが見えます）。<br>店舗管理者が確かめてから返します。</div>'
+      + '<button class="wm-send" onclick="wasureClaimGo_()"' + (s.busy ? ' disabled' : '') + '>' + (s.busy ? '送っています…' : '心当たりありを送る') + '</button>'
+      + '<button class="wm-back" onclick="wasureCloseSheet_()"' + (s.busy ? ' disabled' : '') + '>やめる</button>');
+    return;
+  }
+  var k = WM_KIND_[s.kind];
+  wasureSheetHtml_('<div class="tt">' + k.t + '</div>' + head + err
+    + '<div class="wm-f" style="padding:12px"><div class="l">' + k.q + (k.need ? ' <small>（必須）</small>' : '') + '</div>'
+    + '<input id="wm-rnote" class="wm-in" type="text" maxlength="60" value="' + wmE_(s.note) + '" placeholder="' + k.ph + '" oninput="if(_wm.sheet)_wm.sheet.note=this.value"></div>'
+    + (k.note ? '<div class="wm-lead" style="margin-top:9px">' + k.note + '</div>' : '')
+    + '<button class="wm-send" style="background:' + k.cls + ';color:#f2ead9" onclick="wasureResolveGo_()"' + (s.busy ? ' disabled' : '') + '>' + (s.busy ? '送っています…' : k.btn) + '</button>'
+    + '<button class="wm-back" onclick="wasureCloseSheet_()"' + (s.busy ? ' disabled' : '') + '>やめる</button>');
+}
+function wasureSheetSend_(body) {
+  var s = _wm.sheet, key = wmKey_(); if (!s || s.busy) return;
+  s.busy = true; s.err = ''; wasureSheetPaint_();
+  wmPost_(body).then(function (d) {
+    if (_wm.sheet !== s) return;
+    s.busy = false;
+    if (wmKey_() !== key) { wasureCloseSheet_(); return; }
+    if (d && d.ok !== false && d.wasure === 1) {
+      wasureTake_(d, key); wasureCloseSheet_();
+      _wm.msg = body.action === 'wasureClaim' ? (d.already ? 'もう心当たりありを押してあります。' : '心当たりありを送りました。店舗管理者からの連絡を待ってください。')
+        : ({ returned: '返却済みにしました。', disposed: '処分にしました。', cancel: '取り消しました（一覧から消えました）。', reopen: '保管中に戻しました。' })[body.kind];
+      _wm.msgKind = 'ok';
+      if (currentTab === 'wasure') wasureRender_();
+      return;
+    }
+    s.err = (d && d.message) || 'できませんでした。もう一度お願いします。'; wasureSheetPaint_();
+  }, function () {
+    if (_wm.sheet !== s) return;
+    s.busy = false; s.err = '通信が切れました。画面を閉じて一覧を読み込み直し、結果を確かめてください。'; wasureSheetPaint_();
+  });
+}
+function wasureClaimGo_() { var s = _wm.sheet; if (s) wasureSheetSend_({ action: 'wasureClaim', id: s.id }); }
+function wasureResolveGo_() {
+  var s = _wm.sheet; if (!s) return;
+  var el = document.getElementById('wm-rnote'); if (el) s.note = el.value;
+  var k = WM_KIND_[s.kind];
+  if (k.need && !String(s.note || '').trim()) { s.err = k.q + 'を入れてください。'; wasureSheetPaint_(); return; }
+  wasureSheetSend_({ action: 'wasureResolve', id: s.id, kind: s.kind, note: s.note || '' });
+}
+/* ===== 🧳 忘れ物の掲示板 ここまで ===== */
 
 function setContent(html) {
   var el = document.getElementById(contentTargetId);
