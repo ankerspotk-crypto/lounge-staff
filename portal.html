@@ -669,7 +669,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-11w'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-17b'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -4516,6 +4516,7 @@ function renderCustomerList_() {
   el.innerHTML = custList.map(function(c, i) {
     var badges = '';
     if (c.bottle) badges += '<span class="ycm ycm-bottle">🍶' + esc(c.bottle) + '</span>';
+    else if (c.bottleNone && c.prevBottle) badges += '<span class="ycm ycm-note">前のボトル：' + esc(c.prevBottle) + '（キープなし）</span>'; /* 🍶BOTTLEKEEP1217 p3：緑のボトルの札（ycm-bottle）は使わない＝ボトルがあるように見せない */
     if (c.bday)   badges += '<span class="ycm ycm-bday">🎂 ' + esc(c.bday) + '</span>';
     if (c.note)   badges += '<span class="ycm ycm-note">📝メモ</span>';
     if (c.annualFeeDate || c.memberYear) {
@@ -4566,7 +4567,7 @@ function openPortalCustDetail(i) {
     + '<div style="font-size:12px;color:#94886a;margin-bottom:12px">' + (c.no ? '会員 ' + esc(pad4No(c.no)) : '') + (c.tantou ? '　担当 ' + esc(c.tantou) : '') + '</div>';
   var info = '';
   function row(k, v) { if (v) info += '<div style="display:flex;gap:10px;padding:8px 2px;border-bottom:1px solid #16130d;font-size:13px"><span style="width:90px;flex-shrink:0;color:#94886a">' + k + '</span><span style="flex:1;color:#efe4cd;white-space:pre-wrap">' + esc(v) + '</span></div>'; }
-  row('ボトル', c.bottle); row('誕生日', c.bday); row('飲み方', c.drink); row('タバコ', c.tabaco);
+  row('ボトル', c.bottleNone ? (c.prevBottle ? '前のボトル：' + c.prevBottle + '（キープなし）' : 'キープなし') : c.bottle); /* 🍶BOTTLEKEEP1217 p2：印 bottleNone（GAS）の方は🍶ではなく前のボトル */ row('誕生日', c.bday); row('飲み方', c.drink); row('タバコ', c.tabaco);
   row('会員期限', c.annualFeeDate); row('参考', c.note);
   if (c.restricted) info += '<div style="font-size:12px;color:#94886a;padding:10px 2px">🔒 担当キャストのみ詳細を表示できます</div>';
   setContent(head + (info ? '<div style="background:#0d1626;border:1px solid #1c1710;border-radius:12px;padding:6px 12px;margin-bottom:14px">' + info + '</div>' : '')
@@ -4617,6 +4618,7 @@ function custFieldExists_(c, key) {
 function custFormPrefill_(c, key) {
   if (!c) return '';
   if (key === 'bday') return c.eBday || '';
+  if (key === 'bottle' && c.bottleNone) return String(c.prevBottle || ''); /* 🍶BOTTLEKEEP1217 p1：キープなしの方は一覧の bottle が空（🍶を出さない）＝編集の欄には前の銘柄。変えなければ送らない＝銘柄は残る */
   return (c[key] != null) ? String(c[key]) : '';
 }
 
