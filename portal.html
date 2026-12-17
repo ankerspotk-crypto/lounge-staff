@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-18k'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-18m'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -7247,7 +7247,50 @@ function yoyakuPickKara_(el) { // 描き直さない（ほかの欄の入力中�
 }
 // 保存の答えを見る：印を送ったのに「書けた」が無い＝予約は入っている・印だけ保存できていない
 function karaSaveWarn_(sent, d) { return sent === undefined || (d && d.karaokeOk) ? '' : '予約は保存しました。「まわりのカラオケ」だけ保存できませんでした。もう一度開いて選び直すか、黒服に伝えてください。'; }
-var yoyakuEditRsv = null;    // 編集中の予約オブジェクト（null=新規追加モード）
+/* 📝RSVMEMO1218 p2 要望・備考（2026-12-18）。軍師からも要望を書き換えられるようになった＝この画面を開いた後に、ほかの人が直していることがある。
+   ⛔前は要望を毎回送っていた＝人数だけ直しても、軍師で直した要望が「開いた時の文」に戻った。
+   ・触っていない … 要望を送らない（お店の GAS が今の文を残す）
+   ・直した       … 開いた時の文（youbouBase）も一緒に送る。今の文と違えば GAS は要望だけ書かずに、今の文（youbouNow）を返す＝時刻・人数などの変更は入っている
+   ⭐比べ方は GAS の rsvmemo.js rsvMemoNorm_ と同じ（改行をそろえ、前後の空白を落とす）。⚠️お店の GAS（@1203〜）が先＝前の GAS は要望が届かないと空にする */
+function yoyakuMemoNorm_(v) { return String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim(); }
+function yoyakuMemoSend_() {
+  var el = document.getElementById('yrsv-youbou'), v = el ? el.value : yoyakuRsvYoubou;
+  if (!yoyakuEditRsv) return { memo: v };
+  var base = String(yoyakuEditRsv.youbou == null ? '' : yoyakuEditRsv.youbou);
+  return yoyakuMemoNorm_(v) === yoyakuMemoNorm_(base) ? {} : { memo: v, base: base };
+}
+// 要望だけ書かれなかった：枠を閉じずに、今の文と打った文を両方見せる。ほかの欄は保存済みの値・次に送る「元の文」は今の文
+function yoyakuMemoClash_(payload, d) {
+  if (!yoyakuEditRsv || yoyakuEditRsv.rowIdx !== payload.rowIdx) { // 答えが届く前に枠を閉じていた＝打った文を黙って捨てない
+    alert('ほかの人が要望を直しました。要望だけ保存していません（時刻・人数などの変更は保存しました）。\n\nいまの要望：\n' + (d.youbouNow || '（空です）') + '\n\nあなたが打った文：\n' + (payload.youbou || '（空）'));
+    return false;
+  }
+  var saved = {}, el = document.getElementById('yrsv-youbou');
+  ['date', 'time', 'checkTime', 'customer', 'memberId', 'pax', 'table', 'tantouCast', 'yoyakuCast', 'dohanCast', 'subCustomers', 'aggMode', 'status'].forEach(function(k) { saved[k] = payload[k]; });
+  saved.youbou = String(d.youbouNow == null ? '' : d.youbouNow);
+  if (d.karaokeOk) { saved.karaoke = payload.karaoke; yoyakuRsvKara = null; }
+  yoyakuRsvs = yoyakuRsvs.map(function(r) { return r.rowIdx === payload.rowIdx ? Object.assign({}, r, saved) : r; });
+  yoyakuEditRsv = Object.assign({}, yoyakuEditRsv, saved, { memoClash: true });
+  yoyakuRsvYoubou = el ? el.value : payload.youbou;
+  yoyakuRsvCustManual = payload.customer; yoyakuRsvPax = payload.pax; yoyakuCheckTime = payload.checkTime;
+  yoyakuRsvTable = payload.table; yoyakuRsvTantou = payload.tantouCast; yoyakuRsvYoyakuCast = payload.yoyakuCast; yoyakuRsvDohan = payload.dohanCast;
+  renderYoyaku();
+  var box = document.getElementById('yrsv-memo-clash'); if (box && box.scrollIntoView) box.scrollIntoView({ block: 'center' });
+  return true;
+}
+function yoyakuMemoClashHtml_() {
+  if (!yoyakuEditRsv || !yoyakuEditRsv.memoClash) return '';
+  var now = yoyakuMemoNorm_(yoyakuEditRsv.youbou);
+  return '<div id="yrsv-memo-clash" role="alert" style="background:#2a1208;border:2px solid #d9822b;border-radius:10px;padding:11px 12px;margin:12px 0 4px;font-size:13px;line-height:1.6;color:#f2ead9">'
+    + '<div style="font-weight:700;color:#ffb35c">⚠️ ほかの人が要望を直しました</div>'
+    + '<div>要望だけ、まだ保存していません（時刻・人数などの変更は保存しました）。</div>'
+    + '<div style="margin-top:8px;font-size:12px;color:#e6cf95">いまの要望</div>'
+    + '<div id="yrsv-memo-now" style="background:#f3efe2;color:#17150f;border-radius:8px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600">' + (now ? esc(now) : '（空です）') + '</div>'
+    + '<div style="margin-top:8px">あなたが打った文は、下の欄に残っています。書き直すときは、下の欄を直して［変更を保存］を押してください。</div>'
+    + '<button type="button" id="yrsv-memo-keep" onclick="yoyakuCancelEdit();loadYoyaku()" style="width:100%;margin-top:10px;padding:12px;background:#1b1710;color:#e6cf95;border:1px solid #8a6a2e;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">いまの要望のままでよい（閉じる）</button>'
+    + '</div>';
+}
+var yoyakuEditRsv = null;   // 編集中の予約オブジェクト（null=新規追加モード）
 var yoyakuSubmitBusy = false; // 予約追加/変更の二重送信防止フラグ
 var yoyakuRsvMode = '本予約'; // '本予約' or '仮予約'（仮予約は席・フロア指定なしの仮押さえ）
 var yoyakuRsvSubs = [];       // 同席の追加会員 [{name,memberId,pax,tantouCast,splitSales}]（Feature1）
@@ -8074,6 +8117,7 @@ function renderYoyakuAdd() {
         }).join('');
         return '<div id="yrsv-tantou-wrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+(chips||'<span style="font-size:12px;color:#94886a">キャストが登録されていません</span>')+'</div>';
       })()
+    + yoyakuMemoClashHtml_() /* 📝RSVMEMO1218 p3 */
     + '<div class="yform-label">要望・備考</div>'
     + '<textarea class="yform-input" id="yrsv-youbou" rows="3" placeholder="VIP対応・誕生日・ボトル・アレルギー・席希望など..." style="resize:none;margin-bottom:8px">'+esc(yoyakuRsvYoubou)+'</textarea>'
     + (canEditYoyaku() ? '<div class="notif-save-btn" id="yrsv-submit-btn" onclick="yoyakuSubmitRsv()" style="cursor:pointer">'+(yoyakuEditRsv ? '変更を保存' : (yoyakuRsvMode === '仮予約' ? '仮予約として登録する' : '予約を確定する'))+'</div>' : '')
@@ -8612,6 +8656,7 @@ function yoyakuSubmitRsv() {
   if (bookWarn && !confirm(bookWarn)) return; // 予約済みの席も通すが、一度必ず目を通させる
   var capWarn = yoyakuCapWarnMsg_(rsvTable, rsvPax, rsvSubs);
   if (capWarn && !confirm(capWarn)) return; // 超過は通すが、黒服に一度必ず目を通させる
+  var memoSend = yoyakuMemoSend_(); // 📝RSVMEMO1218 p4
   var payload = {
     action: yoyakuEditRsv ? 'updateReservation' : 'addReservation',
     userId: userId,
@@ -8625,7 +8670,7 @@ function yoyakuSubmitRsv() {
     tantouCast: (function(){ var w = document.getElementById('yrsv-tantou-wrap'); if (w) { var s = w.querySelectorAll('.tantou-chip.sel'); return Array.prototype.map.call(s, function(c){ return c.getAttribute('data-val'); }).join('、'); } return yoyakuRsvTantou || (yoyakuSelectedCust ? (yoyakuSelectedCust.tantou || '') : (yoyakuEditRsv ? (yoyakuEditRsv.tantouCast || '') : '')); })(),
     yoyakuCast: yoyakuRsvTime === '同伴' ? '' : (document.getElementById('yrsv-yoyaku-cast') ? document.getElementById('yrsv-yoyaku-cast').value : ''),
     dohanCast: (function(){ var w = document.getElementById('yrsv-dohan-wrap'); if (w) { var s = w.querySelectorAll('.dohan-chip.sel'); return Array.prototype.map.call(s, function(c){ return c.getAttribute('data-val'); }).join('、'); } return yoyakuRsvDohan || (yoyakuEditRsv ? yoyakuEditRsv.dohanCast||'' : ''); })(),
-    youbou: document.getElementById('yrsv-youbou').value,
+    youbou: memoSend.memo, youbouBase: memoSend.base, /* 📝RSVMEMO1218 p5 undefined＝JSON に載らない＝GAS は今の要望を残す */
     subCustomers: rsvSubs,
     aggMode: yoyakuRsvSubs.length ? yoyakuRsvAggMode : 'merge',
     status: yoyakuEditRsv
@@ -8645,6 +8690,10 @@ function yoyakuSubmitRsv() {
       if (!d.ok) {
         if (stat) stat.textContent = '⚠️ ' + (d.error||'エラー');
         if (btn) { btn.style.opacity = ''; btn.style.pointerEvents = ''; }
+        return;
+      }
+      if (d.youbouConflict && yoyakuMemoClash_(payload, d)) { // 📝RSVMEMO1218 p6 要望だけ書かれていない
+        var karaWarn0 = karaSaveWarn_(payload.karaoke, d); if (karaWarn0) alert(karaWarn0);
         return;
       }
       yoyakuSelectedCust = null;
