@@ -322,6 +322,15 @@ header h1 { font-size: 17px; font-weight: 600; }
 .yb-seat { background: #0a1428; color: #e6cf95; border: 1px solid #3a2e18; }
 .yb-pax  { background: #1b1710; color: #cbb98a; border: 1px solid #33291a; }
 .yb-cast { background: #1a0d2e; color: #bb99ff; border: 1px solid #3a1a6a; }
+/* 🎤KARAOKEOK1217 q1 まわりのカラオケ。NG は赤で目立たせる・OK は小さく・まだ聞いていない は薄く。押す所は高さ 48px */
+.yb-kng { background: #3a0d0d; color: #ff9a9a; border: 1px solid #a33; font-size: 11px; font-weight: 800; }
+.yb-kok { background: #1b1710; color: #b8a67c; border: 1px solid #33291a; }
+.yb-kno { background: transparent; color: #94886a; border: 1px dashed #33291a; font-weight: 400; }
+.kara-row { display: flex; gap: 6px; margin-bottom: 12px; }
+.kara-btn { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 5px 4px; border-radius: 10px; cursor: pointer; background: #1b1710; color: #b09f74; border: 1px solid #33291a; font-size: 13px; line-height: 1.35; }
+.kara-btn small { display: block; font-size: 11px; }
+.kara-btn.sel { background: #241d10; color: #e6cf95; border-color: #8a6a2e; font-weight: 700; }
+.kara-btn.sel.ng { background: #3a0d0d; color: #ff9a9a; border-color: #a33; }
 .tantou-chip { padding:5px 12px;background:#1b1710;color:#b09f74;border:1px solid #33291a;border-radius:20px;font-size:12px;cursor:pointer;transition:background 0.15s,color 0.15s,border-color 0.15s; }
 .tantou-chip.sel { background:#1a2a0a;color:#88cc44;border-color:#446622;font-weight:700; }
 .dohan-chip { padding:5px 12px;background:#1b1710;color:#b09f74;border:1px solid #33291a;border-radius:20px;font-size:12px;cursor:pointer;transition:background 0.15s,color 0.15s,border-color 0.15s; }
@@ -669,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-17b'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-18k'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -2438,6 +2447,7 @@ function renderHomeRsv(list){
       +     (mineFlag ? ' <span style="font-size:10px;font-weight:700;color:#0a1f2e;background:#e6cf95;padding:1px 6px;border-radius:10px">自分</span>' : '') + '</div>'
       +   '<div style="font-size:12px;color:#b09f74;margin-top:2px">' + (r.table ? esc(r.table) + ' ・ ' : '') + tantou + '</div>'
       +   (r.checkTime ? '<div style="font-size:12px;color:#d8b26a;margin-top:2px">🕛 チェック予定 ' + esc(r.checkTime) + '</div>' : '')
+      +   (karaBadge_(r.karaoke) ? '<div style="margin-top:4px">' + karaBadge_(r.karaoke) + '</div>' : '') /* 🎤KARAOKEOK1217 q3 */
       +   (r.youbou ? '<div style="font-size:12px;color:#d8b26a;margin-top:4px;line-height:1.45;background:#241d10;border:1px solid #332a18;border-radius:8px;padding:6px 9px">📝 ' + esc(r.youbou) + '</div>' : '')
       + '</div>'
       + '<div style="font-size:11px;color:' + stColor + ';white-space:nowrap;align-self:center">' + stTxt + '</div>'
@@ -7210,6 +7220,33 @@ var yoyakuRsvTantou = '';    // 再描画時に保持: 担当キャスト
 var yoyakuRsvYoyakuCast = ''; // 再描画時に保持: 予約キャスト
 var yoyakuSelfSeeded = false; // 新規予約フォームで「予約キャスト＝入力した本人キャスト」を一度だけ自動セット済みか
 var yoyakuRsvDohan = '';     // 再描画時に保持: 同伴キャスト
+/* 🎤KARAOKEOK1217 q2 まわりのカラオケ（2026-12-17）＝同じ階でほかのお客様が歌っても大丈夫か（このお客様が歌いたいか、ではない）。
+   値は 'OK'／'NG'／''（まだ聞いていない）。yoyakuRsvKara＝この画面で押した値（null＝触っていない＝保存のときに送らない＝前の値・ほかの人が入れた値を消さない） */
+var yoyakuRsvKara = null;
+function karaVal_(v) { return v === 'OK' || v === 'NG' ? v : ''; }
+function karaBadge_(v, full) {
+  if (v === undefined) return ''; // 項目の無い答え（前の版の GAS・速い入口）＝何も出さない
+  v = karaVal_(v);
+  if (v === 'NG') return '<span class="yb yb-kng">🎤 カラオケNG</span>';
+  if (v === 'OK') return '<span class="yb yb-kok">カラオケOK</span>';
+  return full ? '<span class="yb yb-kno">カラオケ未確認</span>' : '';
+}
+function yoyakuKaraNow_() { return yoyakuRsvKara !== null ? yoyakuRsvKara : karaVal_(yoyakuEditRsv ? yoyakuEditRsv.karaoke : ''); }
+function yoyakuKaraHtml_() {
+  var now = yoyakuKaraNow_();
+  return '<div class="yform-label">まわりのカラオケ<span style="font-size:10px;color:#94886a;margin-left:6px">（任意・あとから変えられます）</span></div>'
+    + '<div style="font-size:11px;color:#b8a67c;margin-bottom:6px;line-height:1.5">ほかのお客様が同じ階で歌っても大丈夫かをお客様に聞いてください（このお客様が歌いたいか、ではありません）</div>'
+    + '<div class="kara-row" id="yrsv-kara">'
+    + [['OK', '大丈夫', 'カラオケOK'], ['NG', 'NG', 'カラオケNG'], ['', 'まだ', '聞いていない']].map(function(x) {
+        return '<button type="button" class="kara-btn' + (x[0] === 'NG' ? ' ng' : '') + (now === x[0] ? ' sel' : '') + '" data-val="' + x[0] + '" aria-pressed="' + (now === x[0]) + '" onclick="yoyakuPickKara_(this)">' + x[1] + '<small>' + x[2] + '</small></button>';
+      }).join('') + '</div>';
+}
+function yoyakuPickKara_(el) { // 描き直さない（ほかの欄の入力中の文字を飛ばさない）
+  yoyakuRsvKara = karaVal_(el.getAttribute('data-val'));
+  Array.prototype.forEach.call(el.parentNode.querySelectorAll('.kara-btn'), function(b) { b.classList.toggle('sel', b === el); b.setAttribute('aria-pressed', String(b === el)); });
+}
+// 保存の答えを見る：印を送ったのに「書けた」が無い＝予約は入っている・印だけ保存できていない
+function karaSaveWarn_(sent, d) { return sent === undefined || (d && d.karaokeOk) ? '' : '予約は保存しました。「まわりのカラオケ」だけ保存できませんでした。もう一度開いて選び直すか、黒服に伝えてください。'; }
 var yoyakuEditRsv = null;    // 編集中の予約オブジェクト（null=新規追加モード）
 var yoyakuSubmitBusy = false; // 予約追加/変更の二重送信防止フラグ
 var yoyakuRsvMode = '本予約'; // '本予約' or '仮予約'（仮予約は席・フロア指定なしの仮押さえ）
@@ -7255,6 +7292,7 @@ function loadYoyaku() {
       yoyakuCustMode = '';
       yoyakuRsvDate = ''; yoyakuRsvCalMonth = ''; yoyakuRsvTime = ''; yoyakuCheckTime = '';
       yoyakuRsvCustManual = ''; yoyakuRsvYoubou = ''; yoyakuRsvPax = 0; yoyakuRsvTable = ''; yoyakuRsvTantou = ''; yoyakuRsvYoyakuCast = ''; yoyakuRsvDohan = '';
+      yoyakuRsvKara = null; /* 🎤KARAOKEOK1217 q4 */
       yoyakuRsvSubs = []; yoyakuSubSearchOpen = false; yoyakuRsvAggMode = 'merge';
       yoyakuEditRsv = null;
       yoyakuSelfSeeded = false;
@@ -7451,6 +7489,7 @@ function renderYoyakuList() {
       + '<div class="yc-row1"><span class="yc-time">'+esc(r.time)+'</span><span class="yc-name">'+esc(r.customer)+'様'+(r.memberId?' <span style="font-size:10px;color:#b8a67c">'+esc(r.memberId)+'</span>'+memberInfo:'')+'</span>'+statusBtns+'</div>'
       + castRow
       + '<div class="yc-badges"><span class="yb yb-pax">'+rsvPaxLabel_(r)+'</span><span class="yb yb-seat">'+esc(r.table||'未定')+'</span>'
+      + karaBadge_(r.karaoke, true) /* 🎤KARAOKEOK1217 q5 */
       + '</div>'
       + ((r.subCustomers && r.subCustomers.length) ? '<div class="yc-note" style="color:#66cc88">同席: '+r.subCustomers.map(function(s){ return esc(s.name||'')+'様'+(s.tantouCast?'('+esc(s.tantouCast)+')':''); }).join('、')+'</div>' : '')
       + (r.youbou ? '<div class="yc-note">📝 '+esc(r.youbou)+'</div>' : '')
@@ -7999,6 +8038,7 @@ function renderYoyakuAdd() {
             ? '<div id="yrsv-table-wrap">'+yoyakuSeatMapHtml_(initTables, bookedTables, yoyakuRsvPax || 1)+'</div>'
               + yoyakuSeatLegendHtml_() + yoyakuSeatBookedSummary_(bookedTables)
             : '<div id="yrsv-table-wrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+tableChips+'</div>'))
+    + yoyakuKaraHtml_() /* 🎤KARAOKEOK1217 q6 席のすぐ下 */
     + '<div class="yform-label">同伴キャスト<span style="font-size:10px;color:#94886a;margin-left:6px">（複数選択可）</span></div>'
     + (function(){
         var defVal = yoyakuRsvDohan || (yoyakuEditRsv ? yoyakuEditRsv.dohanCast||'' : '');
@@ -8362,6 +8402,7 @@ function yoyakuOpenEdit(rowIdx) {
   yoyakuCheckTime = rsv.checkTime || '';
   yoyakuRsvCustManual = rsv.customer || '';
   yoyakuRsvYoubou = rsv.youbou || '';
+  yoyakuRsvKara = null; /* 🎤KARAOKEOK1217 q7 今の値は yoyakuEditRsv.karaoke から出す */
   yoyakuRsvPax = rsv.pax || 1;
   yoyakuRsvTable = rsv.table || '未定';
   yoyakuRsvTantou = rsv.tantouCast || '';
@@ -8438,6 +8479,7 @@ function yoyakuCancelEdit() {
   yoyakuCheckTime = '';
   yoyakuRsvCustManual = '';
   yoyakuRsvYoubou = '';
+  yoyakuRsvKara = null; /* 🎤KARAOKEOK1217 q8 */
   yoyakuRsvPax = 0;
   yoyakuRsvTable = '';
   yoyakuRsvTantou = '';
@@ -8545,6 +8587,8 @@ function yoyakuCapWarnMsg_(tableStr, pax, subs) {
   return seat + 'ですが、' + who + 'で予約しますか？';
 }
 
+// 🎤KARAOKEOK1217 q10：触った時だけ送る。新規で「まだ聞いていない」のままは送らない
+function yoyakuKaraSend_() { return yoyakuRsvKara === null || (!yoyakuEditRsv && yoyakuRsvKara === '') ? undefined : yoyakuRsvKara; }
 function yoyakuSubmitRsv() {
   if (yoyakuSubmitBusy) return; // 二重送信防止（連打・通信が遅い時の多重タップ対策）
   var stat = document.getElementById('yrsv-status');
@@ -8587,7 +8631,8 @@ function yoyakuSubmitRsv() {
     status: yoyakuEditRsv
       ? (yoyakuRsvMode === '仮予約' ? '仮予約' : (yoyakuEditRsv.status === '仮予約' ? '確定' : (yoyakuEditRsv.status || '確定')))
       : (yoyakuRsvMode === '仮予約' ? '仮予約' : '確定'),
-    rowIdx: yoyakuEditRsv ? yoyakuEditRsv.rowIdx : undefined
+    rowIdx: yoyakuEditRsv ? yoyakuEditRsv.rowIdx : undefined,
+    karaoke: yoyakuKaraSend_() /* 🎤KARAOKEOK1217 q9 undefined＝JSON に載らない＝GAS は触らない */
   };
   yoyakuSubmitBusy = true;
   var btn = document.getElementById('yrsv-submit-btn');
@@ -8607,6 +8652,7 @@ function yoyakuSubmitRsv() {
       yoyakuRsvDate = ''; yoyakuRsvCalMonth = ''; yoyakuRsvTime = ''; yoyakuCheckTime = '';
       yoyakuRsvCustManual = ''; yoyakuRsvYoubou = ''; yoyakuRsvPax = 0; yoyakuRsvTable = ''; yoyakuRsvTantou = ''; yoyakuRsvYoyakuCast = ''; yoyakuRsvDohan = '';
       yoyakuRsvMode = '本予約';
+      yoyakuRsvKara = null; var karaWarn = karaSaveWarn_(payload.karaoke, d); if (karaWarn) alert(karaWarn); /* 🎤KARAOKEOK1217 q11 */
       yoyakuRsvSubs = []; yoyakuSubSearchOpen = false; yoyakuRsvAggMode = 'merge';
       yoyakuEditRsv = null;
       yoyakuSelfSeeded = false;
