@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-18m'; /* 🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-19t'; /* 🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -2324,7 +2324,7 @@ function renderHome(){
   // --- 今日の予約カード（枠だけ先に出して非同期で埋める）。休職中は予約・空席・呼び出しを出さない ---
   // ⚠️休職中である旨は本人の画面に一切表示しない（ボス指定2026-07-15）。メニューが黙って減るだけ。
   // ＝本人が「予約が消えた」と黒服に問い合わせてくる可能性がある点は承知の上での判断。
-  var html = homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeKyuCard() + shiftCard // ⚡SWR_HOME：覚えた中身で描いている間だけ札
+  var html = homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeShudenCard_() + homeKyuCard() + shiftCard   /* 🚃SHUDEN 終電の札（未登録の在籍・体験だけ・中身は loadShuden_ が埋める） */ // ⚡SWR_HOME：覚えた中身で描いている間だけ札
     + homeDecBonusCard() // 🎁 12月の特別報酬（2026-11-27）：枠だけ（覚えがあれば中身も）。中身は下の loadDecBonus_ が埋める
     + (onLeave ? '' : homeCallCard()
     // ゴースト在籍は「今日の予約」「空席状況」カードごと出さない（呼び出しカードは残す）
@@ -2348,6 +2348,7 @@ function renderHome(){
   setContent(html);
   loadHomeKyuritsu();   // 📊給率カードを非同期で埋める（初回描画はブロックしない）
   loadDecBonus_();      // 🎁 12月の特別報酬（10分は覚える・使えない答えならカードを出さない）
+  loadShuden_();        // 🚃SHUDEN 終電の札（出すかはサーバ＝在籍・体験で未登録のときだけ）
   // 休職中は予約/空席/席の非同期描画そのものを走らせない（要素も無い）
   if (onLeave) return;
 
@@ -5058,6 +5059,112 @@ function loadDecBonus_() {
       if (homeCacheCtx_().key !== key) return;
       _decBonus = { key: key, at: Date.now(), ttl: DECBONUS_FAIL_MS, b: decBonusNow_() }; // 通信の失敗＝1分は取り直さない（前に出したカードはそのまま）
     });
+}
+/* 🚃SHUDEN 2026-12-19 ボス号令「終電がわからない場合、個別でポータルサイトから登録させて」：終電の登録。
+   ⭐出すか・何を選べるか・保存はサーバ（GAS shuden.js＝tab=shuden／action=shudenSave）。画面は答えを描くだけ。
+     ・未登録（need:true）＝ホームに「🚃 終電を登録してください」の札。⛔ほかの画面は止めない（関所にしない）。
+     ・登録済み＝ホームに小さく「🚃 終電 23:30まで［変える］」＝あとから本人が変えられる。
+     ・target:false（派遣・黒服・管理者・休職・代理閲覧・古い GAS）＝何も出さない。
+   ⭐選び方は面談表と同じ3つ。時刻は選ぶだけ（手で打たせない・選べる時刻はサーバの times）。⛔駅名・住所は聞かない。
+   ⚠️ホームの答え（homelite）・端末の3日の覚え（HOME_CACHE_VER）には入れない＝別の小さな依頼・答えは10分覚える（通信の失敗は1分）。
+   ⚠️遅れて届いた答え：相手（homeCacheCtx_ の key）が替わっていたら捨てる。 */
+var SHUDEN_FRESH_MS = 600000, SHUDEN_REQ_MS = 20000, SHUDEN_FAIL_MS = 60000;
+var _sd = null, _sdReq = null, _sdForm = null;
+function sdE_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function shudenNow_() { var key = homeCacheCtx_().key; return (_sd && _sd.key === key) ? _sd.d : null; }
+function homeShudenCard_() { return '<div id="home-shuden">' + shudenCardHtml_(shudenNow_()) + '</div>'; }
+function shudenCardHtml_(d) {
+  if (!d || d.shuden !== 1 || d.target !== true) return '';
+  if (d.need) {
+    return '<div class="card" style="border:1px solid #8d6f2e;background:#1d170c">'
+      + '<div style="font-size:15px;font-weight:800;color:#f3dc9a">🚃 終電を登録してください</div>'
+      + '<div style="font-size:12px;color:#cbb98a;line-height:1.7;margin:6px 0 10px">早く上がる順番を決めるときに使います。駅を出る時刻を選ぶだけです（駅名・住所は聞きません）。</div>'
+      + '<button type="button" onclick="shudenOpen_()" style="width:100%;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409;font-size:15px;font-weight:800;cursor:pointer">登録する</button></div>';
+  }
+  return '<div style="display:flex;align-items:center;gap:8px;margin:0 2px 12px;font-size:12px;color:#b8a67c">'
+    + '<span>🚃 終電：<b style="color:#efe4cd">' + sdE_(d.value) + '</b></span>'
+    + '<button type="button" onclick="shudenOpen_()" style="margin-left:auto;padding:4px 12px;border-radius:8px;border:1px solid #6e5a33;background:#2a2213;color:#f3dc9a;font-size:12px;cursor:pointer">変える</button></div>';
+}
+function paintShuden_() { var el = document.getElementById('home-shuden'); if (el) el.innerHTML = shudenCardHtml_(shudenNow_()); }
+function shudenUrl_() {
+  var u = GAS_URL + '?action=portal&tab=shuden&userId=' + encodeURIComponent(userId);
+  if (adminViewAs) u += '&viewAs=' + encodeURIComponent(adminViewAs);
+  if (typeof previewMode !== 'undefined' && previewMode) u += '&pv=1';
+  return u;
+}
+function loadShuden_(force) {
+  if (!userId) return;
+  var key = homeCacheCtx_().key, now = Date.now();
+  if (!force && _sd && _sd.key === key && now - _sd.at >= 0 && now - _sd.at < (_sd.ttl || SHUDEN_FRESH_MS)) { paintShuden_(); return; }
+  if (_sdReq && _sdReq.key === key && now - _sdReq.at >= 0 && now - _sdReq.at < SHUDEN_REQ_MS) return;
+  var req = { key: key, at: now }; _sdReq = req;
+  gasFetch(shudenUrl_()).then(function (r) { return r.json(); }).then(function (d) {
+    if (_sdReq !== req) return; _sdReq = null;
+    if (homeCacheCtx_().key !== key) return;
+    _sd = { key: key, at: Date.now(), ttl: SHUDEN_FRESH_MS, d: (d && d.ok && d.shuden === 1) ? d : null };   // 古い GAS・断られた答え＝出さない
+    paintShuden_();
+  }).catch(function () {
+    if (_sdReq !== req) return; _sdReq = null;
+    if (homeCacheCtx_().key !== key) return;
+    _sd = { key: key, at: Date.now(), ttl: SHUDEN_FAIL_MS, d: shudenNow_() };   // 通信の失敗＝1分は取り直さない（出していた物はそのまま）
+  });
+}
+/* 登録の小さな画面（下から出る）。今の値 → 無ければ面談表の初期値を選んだ形で開く */
+function shudenOpen_() {
+  var d = shudenNow_(); if (!d || d.target !== true) return;
+  var cur = d.need ? (d.initial || null) : { kind: d.kind, time: d.time };
+  _sdForm = { kind: cur ? cur.kind : '', time: (cur && cur.time) || '', fromMendan: !!(d.need && d.initial), err: '', busy: false };
+  shudenRenderSheet_();
+}
+function shudenClose_() { _sdForm = null; var el = document.getElementById('sd-sheet'); if (el) el.parentNode.removeChild(el); }
+function shudenPick_(k) { if (!_sdForm || _sdForm.busy) return; _sdForm.kind = k; _sdForm.err = ''; if (k === 'time') { var s = document.getElementById('sd-time'); if (s && s.value) _sdForm.time = s.value; } shudenRenderSheet_(); }
+function shudenTimeIn_(v) { if (!_sdForm) return; _sdForm.time = v; _sdForm.kind = 'time'; _sdForm.err = ''; shudenRenderSheet_(); }
+function shudenRenderSheet_() {
+  var d = shudenNow_(), f = _sdForm; if (!d || !f) { shudenClose_(); return; }
+  var el = document.getElementById('sd-sheet');
+  if (!el) { el = document.createElement('div'); el.id = 'sd-sheet'; document.body.appendChild(el); }
+  el.setAttribute('style', 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center');
+  var opt = function (k, icon, label, sub) {
+    var on = f.kind === k;
+    return '<button type="button" onclick="shudenPick_(\'' + k + '\')" style="display:block;width:100%;box-sizing:border-box;text-align:left;padding:12px 14px;margin-bottom:8px;border-radius:12px;cursor:pointer;'
+      + (on ? 'border:2px solid #d6b778;background:#2a2213;color:#f3dc9a' : 'border:1px solid #4a3d24;background:#16130d;color:#efe4cd') + '">'
+      + '<div style="font-size:15px;font-weight:800">' + (on ? '● ' : '○ ') + icon + ' ' + label + '</div>'
+      + (sub ? '<div style="font-size:11px;color:#b09f74;margin-top:3px">' + sub + '</div>' : '') + '</button>';
+  };
+  var times = (d.times || []).map(function (x) { return '<option value="' + sdE_(x) + '"' + (x === f.time ? ' selected' : '') + '>' + sdE_(x) + '</option>'; }).join('');
+  var h = '<div onclick="event.stopPropagation()" style="width:100%;max-width:520px;box-sizing:border-box;background:#0f0c07;border:1px solid #4a3d24;border-bottom:none;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))">'
+    + '<div style="font-size:16px;font-weight:800;color:#f2ead9;margin-bottom:4px">🚃 終電の登録</div>'
+    + '<div style="font-size:12px;color:#b8a67c;line-height:1.6;margin-bottom:12px">駅を出る時刻を選んでください（駅名・住所は聞きません）。あとから変えられます。</div>'
+    + (f.fromMendan ? '<div style="font-size:12px;color:#f3dc9a;background:#2a2213;border-radius:8px;padding:8px 10px;margin-bottom:10px">面談のときの答えを入れてあります。合っていればそのまま［登録する］を押してください。</div>' : '')
+    + opt('time', '🕐', '終電の時刻', '')
+    + (f.kind === 'time' ? '<div style="margin:-2px 0 10px 4px"><select id="sd-time" onchange="shudenTimeIn_(this.value)" style="font-size:17px;padding:8px 12px;border-radius:8px;background:#1d170c;color:#f3dc9a;border:1px solid #6e5a33">'
+        + '<option value=""' + (f.time ? '' : ' selected') + '>時刻を選ぶ</option>' + times + '</select><span style="font-size:13px;color:#b8a67c;margin-left:8px">まで（駅を出る時刻）</span></div>' : '')
+    + opt('okuri', '🚗', '送りで閉店まで残れる', '')
+    + opt('none', '🚶', '終電は使わない', '車・徒歩など')
+    + (f.err ? '<div style="color:#e07a6a;font-size:13px;margin:4px 0 8px">' + sdE_(f.err) + '</div>' : '')
+    + '<div style="display:flex;gap:10px;margin-top:6px">'
+    +   '<button type="button" onclick="shudenClose_()" style="flex:1;padding:13px;border-radius:10px;border:1px solid #4a3d24;background:#16130d;color:#cbb98a;font-size:15px;cursor:pointer">閉じる</button>'
+    +   '<button type="button" onclick="shudenSend_()"' + (f.busy ? ' disabled' : '') + ' style="flex:2;padding:13px;border:none;border-radius:10px;background:' + (f.busy ? '#2a2418;color:#8d7c56' : 'linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409') + ';font-size:15px;font-weight:800;cursor:pointer">' + (f.busy ? '登録しています…' : '登録する') + '</button>'
+    + '</div></div>';
+  el.innerHTML = h;
+  el.onclick = function () { if (_sdForm && !_sdForm.busy) shudenClose_(); };
+}
+function shudenSend_() {
+  var f = _sdForm; if (!f || f.busy) return;
+  if (!f.kind) { f.err = '3つのうちどれかを選んでください。'; shudenRenderSheet_(); return; }
+  if (f.kind === 'time' && !f.time) { f.err = '終電の時刻を選んでください。'; shudenRenderSheet_(); return; }
+  var key = homeCacheCtx_().key;
+  f.busy = true; f.err = ''; shudenRenderSheet_();
+  gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: 'shudenSave', userId: userId, choice: f.kind, time: f.kind === 'time' ? f.time : '' }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (_sdForm !== f) return;
+      if (homeCacheCtx_().key !== key) { shudenClose_(); return; }
+      if (!d || d.ok === false || d.shuden !== 1) { f.busy = false; f.err = (d && d.message) || '登録できませんでした。もう一度押してください。'; shudenRenderSheet_(); return; }
+      _sd = { key: key, at: Date.now(), ttl: SHUDEN_FRESH_MS, d: d };
+      shudenClose_(); paintShuden_();
+    })
+    .catch(function () { if (_sdForm !== f) return; f.busy = false; f.err = '通信できませんでした。もう一度押してください。'; shudenRenderSheet_(); });
 }
 function decBonusN_(v) { var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : 0; }
 function decBonusYen_(v) { return '¥' + decBonusN_(v).toLocaleString(); }
