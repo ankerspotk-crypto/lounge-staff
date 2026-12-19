@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-19t'; /* 🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-19u'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -1471,6 +1471,143 @@ if(!window._portalVis){ window._portalVis=1; document.addEventListener('visibili
 checkPortalMaintenance_().then(function(m){ if(m&&m.on) showPortalMaintenance(m); });
 startPortalMaintPoll();
 /* ===== 🛠 ポータル メンテナンス ここまで ===== */
+/* 📲INVITE 2026-12-19 */
+/* ===== 📲 新人のポータル招待（本人専用のリンク・QR）ここから =====
+   ⭐ボス 12/19「#登録とかじゃまくさい」→ 黒服が軍師で新人を名簿に入れると、その子専用のリンク（https://liff.line.me/<LIFF_ID>?inv=<鍵>）と QR が出る。
+     本人が開く →「あなたは◯◯さんですか？」［はい］→ 名簿の行に LINE をつなぐ → ホームへ（#登録 は要らない・#登録 は古い道として残す）。
+   ⭐判定は全部お店の GAS（lounge-ops src/invite.js invJudge_）。ここは出すだけ。断り（期限切れ・使用済み・取り消し・ほかの人）は error:'inv'＝🔐の全面の案内は出さない。
+   ⭐誓約書・本人確認の関所は今のまま：つないだ後は loadPortal() のふつうの道（誓約書の答え待ちならそこで止まる）。
+   ⛔鍵は URL からすぐ消す（タブの sessionStorage にだけ一時に置く・済んだら消す）。画面・ログに出さない。 */
+var INV_SS_KEY = 'portalInv:v1';
+var INV_KEY_RE_ = /^[A-Za-z0-9_-]{32}$/;
+var INV_FRIEND_URL = 'https://line.me/R/ti/p/@328lqimr'; // 公式LINE「AI家康くん」（ボス決定 4）
+var _invKey = '';
+function invFromUrl_() {
+  try {
+    var p = new URLSearchParams(location.search), v = p.get('inv') || '';
+    if (!v && p.get('liff.state')) { var s = String(p.get('liff.state')), i = s.indexOf('?'); v = new URLSearchParams(i >= 0 ? s.slice(i + 1) : '').get('inv') || ''; }
+    return INV_KEY_RE_.test(v) ? v : '';
+  } catch (e) { return ''; }
+}
+// URL から inv だけを消す（liff.state は LIFF が使う＝触らない）
+function invStripUrl_() {
+  try {
+    var p = new URLSearchParams(location.search);
+    if (!p.has('inv')) return;
+    p.delete('inv');
+    var q = p.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  } catch (e) {}
+}
+function invCapture_() {
+  var v = invFromUrl_();
+  if (v) { _invKey = v; try { sessionStorage.setItem(INV_SS_KEY, v); } catch (e) {} }
+  else if (!_invKey) { try { var s = sessionStorage.getItem(INV_SS_KEY) || ''; if (INV_KEY_RE_.test(s)) _invKey = s; } catch (e) {} }
+  invStripUrl_();
+  return _invKey;
+}
+function invForget_() { _invKey = ''; try { sessionStorage.removeItem(INV_SS_KEY); } catch (e) {} }
+invCapture_(); // 読み込んだ瞬間に1回（LIFF の login の行き帰りで URL が落ちてもタブに残る）
+var INV_CSS_ = {
+  wrap: 'max-width:440px;margin:0 auto;padding:36px 24px;color:#f2ead9;text-align:center',
+  h: 'font-family:serif;font-size:21px;font-weight:800;color:#e6cf95;margin:14px 0 10px;line-height:1.5',
+  sub: 'font-size:14px;line-height:1.9;color:#d8ccb4',
+  btn: 'display:block;width:100%;margin-top:14px;padding:14px 20px;border-radius:12px;border:1px solid #8a6d3a;background:#241d10;color:#e6cf95;font-size:16px;font-weight:800',
+  go: 'display:block;width:100%;margin-top:18px;padding:16px 20px;border-radius:12px;border:none;background:#c9a95a;color:#1a140a;font-size:17px;font-weight:900',
+  err: 'margin-top:12px;font-size:14px;color:#ff9b8a;line-height:1.7'
+};
+function invEl_() {
+  var el = document.getElementById('portalInvOverlay');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'portalInvOverlay';
+    el.style.cssText = 'position:fixed;inset:0;z-index:2147483600;overflow:auto;background:radial-gradient(circle at 50% 38%,#16130d,#080604 72%)';
+    document.body.appendChild(el);
+  }
+  el.style.display = 'block';
+  return el;
+}
+function invClose_() { var el = document.getElementById('portalInvOverlay'); if (el) el.style.display = 'none'; }
+function invEsc_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var _inv = { busy: false, name: '', err: '' };
+function invPost_(action) {
+  return gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: action, userId: userId, inv: _invKey }) }).then(function (r) { return r.json(); });
+}
+// 入口：招待の鍵があれば確かめてから（つながっていれば）ホームへ。鍵が無ければ false（ふつうの loadPortal）
+function invStart_() {
+  if (!_invKey) return false;
+  try { dismissOpening(); } catch (e) {}
+  var el = invEl_();
+  el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:90px"><div style="font-size:40px">📲</div><div style="' + INV_CSS_.sub + '">招待を確かめています…</div></div>';
+  invPost_('portalInvitePeek').then(function (d) {
+    if (d && d.ok && d.state === 'done') { invDone_(d.name, true); return; }
+    if (d && d.ok && d.state === 'ready') { _inv.name = d.name; invAsk_(); return; }
+    invNg_(d);
+  }, function () { invNet_(invStart_); });
+  return true;
+}
+function invAsk_() {
+  var el = invEl_();
+  el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:60px"><div style="font-size:44px">👋</div>'
+    + '<div style="' + INV_CSS_.h + '">あなたは<br><span style="font-size:26px">' + invEsc_(_inv.name) + '</span> さんですか？</div>'
+    + '<div style="' + INV_CSS_.sub + '">［はい］を押すと、この LINE がポータルにつながります。</div>'
+    + (_inv.err ? '<div style="' + INV_CSS_.err + '">' + invEsc_(_inv.err) + '</div>' : '')
+    + '<button id="inv-yes" onclick="invYes_()" style="' + INV_CSS_.go + '"' + (_inv.busy ? ' disabled' : '') + '>' + (_inv.busy ? 'つないでいます…' : 'はい、私です') + '</button>'
+    + '<button onclick="invNo_()" style="' + INV_CSS_.btn + '"' + (_inv.busy ? ' disabled' : '') + '>いいえ（ちがう人です）</button></div>';
+}
+function invYes_() {
+  if (_inv.busy) return;
+  _inv.busy = true; _inv.err = ''; invAsk_();
+  invPost_('portalInviteClaim').then(function (d) {
+    _inv.busy = false;
+    if (d && d.ok && d.state === 'done') { invDone_(d.name, false); return; }
+    if (d && d.error === 'inv' && d.why === 'busy') { _inv.err = d.message; invAsk_(); return; }
+    invNg_(d);
+  }, function () { _inv.busy = false; _inv.err = '通信できませんでした。電波のよい所で、もう一度［はい］を押してください。'; invAsk_(); });
+}
+function invNo_() {
+  invForget_();
+  var el = invEl_();
+  el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:80px"><div style="font-size:40px">🙇</div><div style="' + INV_CSS_.h + '">つなぎませんでした</div>'
+    + '<div style="' + INV_CSS_.sub + '">このリンクは別の人のものです。黒服に伝えて、あなたのリンクをもらってください。</div>'
+    + '<button onclick="invClose_();loadPortal()" style="' + INV_CSS_.btn + '">閉じる</button></div>';
+}
+function invNg_(d) {
+  invForget_();
+  var msg = (d && d.error === 'inv' && d.message) ? d.message : 'このリンクは使えません。黒服に新しいリンクをもらってください';
+  if (d && d.why === 'taken' && d.name) msg = 'この LINE は、もう「' + d.name + '」さんとしてポータルに登録されています。ちがう場合は黒服に伝えてください';
+  var el = invEl_();
+  el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:80px"><div style="font-size:40px">⚠️</div><div style="' + INV_CSS_.h + '">このリンクでは、つなげませんでした</div>'
+    + '<div style="' + INV_CSS_.sub + '">' + invEsc_(msg) + '</div>'
+    + '<button onclick="invClose_();loadPortal()" style="' + INV_CSS_.btn + '">閉じる</button></div>';
+}
+function invNet_(retry) {
+  var el = invEl_();
+  el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:80px"><div style="font-size:40px">📶</div><div style="' + INV_CSS_.h + '">通信できませんでした</div>'
+    + '<div style="' + INV_CSS_.sub + '">電波のよい所で、もう一度お願いします。</div>'
+    + '<button onclick="invStart_()" style="' + INV_CSS_.go + '">もう一度</button></div>';
+}
+// つながった。友だち追加（公式LINE）を促す：友だちと分かれば出さない・分からなければ出す
+function invDone_(name, already) {
+  invForget_();
+  var el = invEl_();
+  var paint = function (showFriend) {
+    el.innerHTML = '<div style="' + INV_CSS_.wrap + ';padding-top:60px"><div style="font-size:44px">✅</div>'
+      + '<div style="' + INV_CSS_.h + '">' + (already ? 'もうつながっています' : 'つながりました') + '</div>'
+      + '<div style="' + INV_CSS_.sub + '">' + invEsc_(name) + ' さん、ようこそ。ここがあなたのポータルです。</div>'
+      + (showFriend ? '<div style="' + INV_CSS_.sub + ';margin-top:16px">お店からのお知らせが届くように、公式LINE「AI家康くん」を友だちに追加してください。</div>'
+        + '<button onclick="invFriend_()" style="' + INV_CSS_.go + '">➕ 友だちに追加する</button>' : '')
+      + '<button onclick="invClose_();loadPortal()" style="' + (showFriend ? INV_CSS_.btn : INV_CSS_.go) + '">ポータルを開く</button></div>';
+  };
+  paint(true);
+  try {
+    if (window.liff && liff.getFriendship) liff.getFriendship().then(function (f) { if (f && f.friendFlag === true) paint(false); }, function () {});
+  } catch (e) {}
+}
+function invFriend_() {
+  try { if (window.liff && liff.openWindow && liff.isInClient && liff.isInClient()) { liff.openWindow({ url: INV_FRIEND_URL, external: false }); return; } } catch (e) {}
+  location.href = INV_FRIEND_URL;
+}
+/* ===== 📲 新人のポータル招待 ここまで ===== */
 var initTimer = setTimeout(function() {
   showErr('タイムアウト<br><small>LIFFが応答しませんでした</small>' + retryBtn_('location.reload'));
 }, 15000);
@@ -1479,7 +1616,7 @@ if (_devUid) {
   clearTimeout(initTimer);
   userId = _devUid;
   if (_kt) { doKioskAuth(userId, _kt); }
-  else { document.getElementById('user-name').textContent = '読み込み中...'; loadPortal(); }
+  else { document.getElementById('user-name').textContent = '読み込み中...'; if (!invStart_()) loadPortal(); }
 } else {
   try {
     liff.init({ liffId: LIFF_ID }).then(function() {
@@ -1500,6 +1637,8 @@ if (_devUid) {
       if (_kt) { doKioskAuth(userId, _kt); return; }
       document.getElementById('user-name').textContent = p.displayName;
       openingSetName(p.displayName);
+      invCapture_(); // 📲 LIFF が liff.state から戻した ?inv= を拾って URL から消す
+      if (invStart_()) return; // 📲 招待の鍵があれば「あなたは◯◯さんですか？」→ つないでからホーム
       loadPortal();
     }).catch(function(e) {
       clearTimeout(initTimer);
@@ -1708,7 +1847,7 @@ function loadPortal(month) {
       if (d && HOME_DENY_ERRORS.indexOf(d.error) >= 0) {
         // ⭐覚えがあってもなくても全面の表示に替える（札を付けて前の画面を残さない）＋覚えを消す
         denied = true; homeCacheForget_(cctx); merged = {}; portalData = null; _homeStale = null; _homeShift = null; homeRestPending = false;
-        if (d.error === 'unregistered') showErr('登録が見つかりません<br><small>グループLINEで #登録 名前 を送ってください</small>');
+        if (d.error === 'unregistered') showErr('登録が見つかりません<br><small>黒服に「ポータルの招待リンク」をもらって開いてください<br>（グループLINEで #登録 名前 を送っても登録できます）</small>');
         else if (d.error === 'retired') showErr('🚫 ご利用いただけません<br><small>' + _e(d.message || 'このアカウントは退職済みのためご利用いただけません。') + '</small>'
           + (typeof syOpenCopies_ === 'function' && !adminViewAs && !previewMode ? '<br><button id="sy-retired-copies" onclick="syOpenCopies_()" style="margin-top:16px;padding:10px 18px;background:#241d10;color:#e6cf95;border:1px solid #8a6d3a;border-radius:8px;font-size:14px;cursor:pointer">📜 同意した誓約書・申し出の控え</button>' : '')); // 📜SEIYAKU：退職した人も控えだけは見られる（ボス決定 12/5・サーバは tab=seiyaku だけ通す）
         else showErr('🚫 アクセスできません<br><small>' + (d.message || 'このアカウントではポータルをご利用いただけません。') + '</small>');
