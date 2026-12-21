@@ -108,6 +108,15 @@ const sheet = (r) => (r.els['nen-sheet'] || {}).innerHTML || '';
     t.ok(sheet(r).indexOf('変わったところはありません') > 0, 'そう伝える');
     r.ctx.nenPick_(DAYS[1], 'maybe');
     t.ok(sheet(r).indexOf('placeholder="ひとこと') > 0, '時間しだい＝一言の欄');
+    // qa 12/21：一言は「字」で40（絵文字の途中で切らない）・欄にも切った値を戻す
+    const el = { value: '🎍'.repeat(45) };
+    r.ctx.nenNote_(DAYS[1], el);
+    t.eq(el.value, '🎍'.repeat(40), '一言は字で40（欄も40字に戻す）');
+    t.eq(r.ctx._nenForm.v[DAYS[1]].note, '🎍'.repeat(40), '覚えるのも40字（サロゲートの片割れを残さない）');
+    const el2 = { value: 'a'.repeat(39) + '😀😀' };
+    r.ctx.nenNote_(DAYS[1], el2);
+    t.eq(el2.value, 'a'.repeat(39) + '😀', '39字＋絵文字2つ＝40字目の絵文字まで');
+    t.ok(sheet(r).indexOf('maxlength') < 0, 'maxlength（UTF-16 で数える）を使わない');
     r.ctx.nenNote_(DAYS[1], { value: '21時から' });
     r.ctx.nenPick_(DAYS[2], 'no'); r.ctx.nenPick_(DAYS[2], 'no');
     r.ctx.nenSaveGo_(); await settle();
@@ -157,7 +166,7 @@ const sheet = (r) => (r.els['nen-sheet'] || {}).innerHTML || '';
   t.section('つなぎ（静的）');
   t.eq((SRC.match(/homeNenCard_\(\)/g) || []).length, 4, 'カードの枠は 黒服・管理者・キャストのホームの3か所（＋定義）');
   t.eq((SRC.match(/loadNen_\(\);/g) || []).length, 3, '取りに行くのも3か所');
-  t.ok(/var PORTAL_BUILD = '2026-12-21n1'/.test(SRC), 'PORTAL_BUILD');
+  t.ok(/var PORTAL_BUILD = '2026-12-21n2'/.test(SRC), 'PORTAL_BUILD');
   t.ok(BLOCK.indexOf('GAS_URL') < 0 && BLOCK.indexOf('gasFetch') < 0, 'GAS は呼ばない');
 
   process.exit(t.summary() ? 0 : 1);

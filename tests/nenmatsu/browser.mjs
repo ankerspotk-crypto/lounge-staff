@@ -150,6 +150,25 @@ try {
     let st = await P.ev(ST);
     ok(st.sheet && /12\/27（日）/.test(st.sheet) && /1\/6（水）/.test(st.sheet) && /決まった出勤ではありません/.test(st.sheet), '［答えを直す］＝11日の画面', st.sheet && st.sheet.slice(0, 200));
     if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await sleep(300); await P.shot('after_sheet_' + sz); }
+    // qa 12/21：［保存する］は下に固定（スクロールしなくても見える）・選んだチップで幅が揺れない
+    const GEO = `(function(){ var b = document.getElementById('nen-save').getBoundingClientRect(); var H = window.innerHeight;
+      var rows = Array.prototype.map.call(document.querySelectorAll('#nen-sheet button[onclick^="nenPick_"]'), function(x){ return Math.round(x.getBoundingClientRect().width * 10) / 10; });
+      var w = []; for (var i = 0; i + 2 < rows.length; i += 3) w.push(rows.slice(i, i + 3));
+      return { top: b.top, bottom: b.bottom, H: H, w: w }; })()`;
+    for (const sz of Object.keys(SIZES)) {
+      await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await sleep(250);
+      await P.ev("(function(){ var c = document.querySelector('#nen-sheet > div'); c.scrollTop = 0; return 1; })()"); await sleep(100);
+      const g0 = await P.ev(GEO);
+      await P.ev("(function(){ var c = document.querySelector('#nen-sheet > div'); c.scrollTop = c.scrollHeight; return 1; })()"); await sleep(100);
+      const g1 = await P.ev(GEO);
+      ok(g0.top >= 0 && g0.bottom <= g0.H + 0.5 && g1.top >= 0 && g1.bottom <= g1.H + 0.5, sz + '：［保存する］は上でも下でも画面の中（固定）', JSON.stringify([g0.top, g0.bottom, g1.top, g1.bottom, g0.H]));
+      const flat = g0.w.every((r) => Math.max(...r) - Math.min(...r) < 0.6);
+      const same = g0.w.every((r) => Math.abs(r[0] - g0.w[0][0]) < 0.6);
+      ok(flat && same, sz + '：チップは選んだ日も選んでいない日も同じ幅', JSON.stringify(g0.w.slice(0, 4)));
+      await P.ev("(function(){ var c = document.querySelector('#nen-sheet > div'); c.scrollTop = 0; return 1; })()");
+    }
+    await P.s('Emulation.setDeviceMetricsOverride', SIZES.phone);
+
     await P.s('Emulation.setDeviceMetricsOverride', SIZES.phone);
     await P.ev("nenPick_('2026-12-30','ok'); nenPick_('2026-12-31','maybe'); 1"); await sleep(50);
     await P.ev("(function(){ var l = document.querySelectorAll('#nen-sheet input'); var i = l[l.length - 1]; i.value = '22時から'; i.dispatchEvent(new Event('input')); return 1; })()");

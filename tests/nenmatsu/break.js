@@ -24,6 +24,9 @@ const B = [
   ['未回答を出さない', " + line('・', '未回答', '#9a8f78', x.none)", ''],
   ['答えない人にも開く', "var d = nenNow_(); if (!d || d.canAnswer !== true) return;\n  var v = {};", "var d = nenNow_(); if (!d) return;\n  var v = {};"],
   ['黒服のホームに出さない', 'homeDecBonusCard() + homeNenCard_() + homeMenu());', 'homeDecBonusCard() + homeMenu());'],
+  ['qa：一言を UTF-16 で切る', "function nenCut_(s) { return Array.from(String(s == null ? '' : s)).slice(0, NEN_NOTE_MAX).join(''); }", "function nenCut_(s) { return String(s == null ? '' : s).slice(0, NEN_NOTE_MAX); }"],
+  ['qa：欄に切った値を戻さない', "if (t !== String(el.value || '')) el.value = t; ", ''],
+  ['qa：maxlength に戻す', `'<input type="text" value="' + nenE_(cur.note)`, `'<input type="text" maxlength="40" value="' + nenE_(cur.note)`],
   ['GAS を呼ぶ', "nenCall_('/portal/nenmatsu').then(function (j) {", "gasFetch(GAS_URL + '?action=portal&tab=nenmatsu').then(function (r) { return r.json(); }).then(function (j) {"],
 ];
 let bad = 0;
