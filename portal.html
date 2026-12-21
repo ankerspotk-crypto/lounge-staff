@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-21n2'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-22r1'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -7761,12 +7761,21 @@ function yoyakuDateDisplay(d) {
   return (d.getMonth()+1) + '/' + d.getDate() + '（' + dow + '）';
 }
 
-function loadYoyaku() {
-  yoyakuSelectedCust = null;
-  setContent('<div class="loading">読み込み中...</div>');
-  gasFetch(GAS_URL + '?action=portal&tab=yoyaku&userId=' + encodeURIComponent(userId) + '&date=' + yoyakuDateStr(yoyakuDate))
+function loadYoyaku(quiet) {
+  /* ⚡PORTALW1221 p1 quiet＝送った直後の静かな読み直し（読み込み中を出さない・入力中の枠を閉じない・失敗しても今の一覧のまま）。
+     ⭐「送信中」の行は Worker が GAS の答えに重ねて返す（まだシートへ書けていない予約）＝読み直しで消えない */
+  var qDate = yoyakuDateStr(yoyakuDate);
+  if (!quiet) { yoyakuSelectedCust = null; setContent('<div class="loading">読み込み中...</div>'); }
+  gasFetch(GAS_URL + '?action=portal&tab=yoyaku&userId=' + encodeURIComponent(userId) + '&date=' + qDate)
     .then(function(r){ return r.json(); })
     .then(function(d) {
+      if (quiet) { // 別の日・別のタブへ移った・入力中＝描き直さない（入力を消さない）
+        if (!d.ok || currentTab !== 'yoyaku' || yoyakuDateStr(yoyakuDate) !== qDate) return;
+        yoyakuRsvs = d.reservations || []; yoyakuMemberFeeMap = d.memberFeeMap || {}; yoyakuMyWants = d.myWants || [];
+        yoyakuBookedCache = {}; yoyakuBookedState = {};
+        if (yoyakuSubTab === 'list' && !yoyakuEditRsv) renderYoyaku();
+        return;
+      }
       if (!d.ok) { setContent('<div class="err">エラー: ' + esc(d.error||'') + retryBtn_('loadYoyaku') + '</div>'); return; }
       staffName = d.name || '';
       yoyakuRsvs = d.reservations || [];
@@ -7784,7 +7793,7 @@ function loadYoyaku() {
       yoyakuBookedCache = {}; yoyakuBookedState = {}; yoyakuBookedAck = {};
       renderYoyaku();
     })
-    .catch(function(e){ setContent('<div class="err">通信エラー<br><small>' + (e && e.message || '') + '</small>' + retryBtn_('loadYoyaku') + '</div>'); });
+    .catch(function(e){ if (quiet) return; setContent('<div class="err">通信エラー<br><small>' + (e && e.message || '') + '</small>' + retryBtn_('loadYoyaku') + '</div>'); });
 }
 
 // 予約管理を開いた瞬間に「予約追加」を最も分かりやすくするための大型CTA。
@@ -7923,6 +7932,49 @@ function yoyakuChangeDate(d) {
 }
 function yoyakuToday() { yoyakuDate = new Date(); loadYoyaku(); }
 
+/* ⚡PORTALW1221 p2 2026-12-21 ボス「ポータルが遅い・すぐ直して・スプシ依存なしに」
+   予約の追加・変更・取り消しは Worker が軍師（D1）へ先に積んで、すぐ答える（d.edge）。シートへは後から書き戻しで写す（お店の GAS が今までどおり書く・知らせる）。
+   ・cid … 1回の送信の印。同じ中身を送り直したら同じ cid（届いたか分からない時に二重に入れない）。中身を変えたら作り直す。
+   ・orig … 開いた時の予約（変更・取り消し）。Worker が「シートのどの行か・客名が合うか」を確かめる材料。
+   ・Worker が積めない形（仮予約・同席・退店予定時刻・日付の移動・要望の変更・出禁の印など）は、今までどおり GAS へ回る＝画面は何も変えなくてよい。
+   ・d.edge のとき：枠を閉じて一覧に「送信中」で出し、裏で静かに読み直す。送信中の行は直せない（シートの行がまだ無い）。
+   ⛔cid・orig は GAS へ回っても害が無い（GAS は読まない欄）。 */
+var yoyakuSendCid = null; // { sig, cid }
+function yoyakuNewCid_() {
+  var r = '';
+  try { if (window.crypto && crypto.getRandomValues) { var a = new Uint8Array(12); crypto.getRandomValues(a); for (var i = 0; i < a.length; i++) r += ('0' + a[i].toString(16)).slice(-2); } } catch (e) { r = ''; }
+  if (!r) r = Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+  return 'pw' + Date.now().toString(36) + r; // [A-Za-z0-9] 8〜64 字（軍師の CID_RE）
+}
+function yoyakuCidFor_(payload) {
+  var sig = JSON.stringify(payload, function(k, v) { return k === 'userId' || k === 'cid' ? undefined : v; });
+  if (!yoyakuSendCid || yoyakuSendCid.sig !== sig) yoyakuSendCid = { sig: sig, cid: yoyakuNewCid_() };
+  return yoyakuSendCid.cid;
+}
+var YOYAKU_ORIG_KEYS = ['rowIdx', 'date', 'time', 'checkTime', 'customer', 'memberId', 'pax', 'table', 'tantouCast', 'yoyakuCast', 'dohanCast', 'youbou', 'status', 'subCustomers', 'aggMode', 'karaoke'];
+function yoyakuOrigOf_(r) { var o = {}; if (!r) return undefined; YOYAKU_ORIG_KEYS.forEach(function(k) { if (r[k] !== undefined) o[k] = r[k]; }); return o; }
+// d.edge の答えのあと：手元の一覧に先に出す（GAS を待たない）→ 静かに読み直す
+function yoyakuEdgeLocal_(payload, d) {
+  var shown = yoyakuDateStr(yoyakuDate);
+  if (payload.action === 'addReservation' && payload.date === shown && !yoyakuRsvs.some(function(r) { return r.pendingCid === d.cid; })) {
+    var add = {}; YOYAKU_ORIG_KEYS.forEach(function(k) { if (payload[k] !== undefined) add[k] = payload[k]; });
+    add.rowIdx = 0; add.youbou = payload.youbou || ''; add.regBy = staffName || ''; add.pending = 'add'; add.pendingCid = d.cid;
+    yoyakuRsvs = yoyakuRsvs.concat([add]);
+  } else if (payload.action === 'updateReservation') {
+    yoyakuRsvs = yoyakuRsvs.map(function(r) {
+      if (r.rowIdx !== payload.rowIdx) return r;
+      var o = Object.assign({}, r); YOYAKU_ORIG_KEYS.forEach(function(k) { if (k !== 'rowIdx' && payload[k] !== undefined) o[k] = payload[k]; });
+      o.pending = 'edit'; return o;
+    });
+  } else if (payload.action === 'cancelReservation') {
+    yoyakuRsvs = yoyakuRsvs.filter(function(r) { return r.rowIdx !== payload.rowIdx; });
+  }
+  yoyakuSendCid = null;
+  yoyakuBookedCache = {}; yoyakuBookedState = {};
+  if (currentTab === 'yoyaku') renderYoyaku();
+  loadYoyaku(true);
+}
+var YOYAKU_PENDING_BADGE = '<span class="yc-pending" style="margin-left:auto;font-size:10px;font-weight:700;color:#9fd3ff;background:#0e1c2a;border:1px solid #2b4a66;border-radius:6px;padding:3px 7px;flex-shrink:0">送信中</span>';
 function renderYoyakuList() {
   var all = yoyakuRsvs.slice().sort(function(a,b){ return (a.time||'').localeCompare(b.time||''); });
   var pax = all.reduce(function(s,r){ return s+(r.pax||0); }, 0);
@@ -7934,8 +7986,9 @@ function renderYoyakuList() {
   var cards = all.map(function(r) {
     var tantouBadge = r.tantouCast ? '<span class="yb yb-cast">担当: '+esc(r.tantouCast)+'</span>' : '';
     var yoyakuCastBadge = r.yoyakuCast ? '<span class="yb" style="background:#1a1000;color:#ffcc66;border:1px solid #554400">予約: '+esc(r.yoyakuCast)+'</span>' : '';
-    var canEdit = canEditYoyaku();
-    var statusBtns = r.status === '仮予約'
+    var canEdit = canEditYoyaku() && !r.pending; // ⚡PORTALW1221 p3 送信中の行はまだシートに無い＝開かない
+    var statusBtns = r.pending ? YOYAKU_PENDING_BADGE
+      : r.status === '仮予約'
       ? '<span style="margin-left:auto;font-size:10px;font-weight:700;color:#ffcc66;background:#2a1800;border:1px solid #553300;border-radius:6px;padding:3px 7px;flex-shrink:0">仮予約</span>'
       : (canEdit && !edgeNoRsvStatus_()) // ⚡PM 判断：旗がオンの画面では来店前／来店済／退店済を出さない（新しい軍師だけで扱う）
       ? '<span style="margin-left:auto;display:flex;gap:3px;flex-shrink:0" onclick="event.stopPropagation()">'
@@ -7978,7 +8031,7 @@ function renderYoyakuList() {
       + ((r.subCustomers && r.subCustomers.length) ? '<div class="yc-note" style="color:#66cc88">同席: '+r.subCustomers.map(function(s){ return esc(s.name||'')+'様'+(s.tantouCast?'('+esc(s.tantouCast)+')':''); }).join('、')+'</div>' : '')
       + (r.youbou ? '<div class="yc-note">📝 '+esc(r.youbou)+'</div>' : '')
       + (r.regBy && r.regBy !== 'インポート' ? '<div class="yc-note" style="color:#94886a">予約入力: '+esc(r.regBy)+'</div>' : '')
-      + yoyakuWantBtn_(r)
+      + (r.pending ? '' : yoyakuWantBtn_(r))
       + '</div>';
   }).join('');
   return stats + cards;
@@ -8876,7 +8929,7 @@ function yoyakuClearCust() {
 
 function yoyakuOpenEdit(rowIdx) {
   var rsv = yoyakuRsvs.find(function(r) { return r.rowIdx === rowIdx; });
-  if (!rsv) return;
+  if (!rsv || rsv.pending || !(rowIdx >= 2)) return; // ⚡PORTALW1221 p4 送信中の行は開かない
   yoyakuEditRsv = rsv;
   yoyakuBookedAck = {}; // 既に入っている席を持つ予約を開く＝前の確認は引き継がない
   yoyakuSelectedCust = null;
@@ -8945,11 +8998,15 @@ function yoyakuCancelReservation(rowIdx) {
   var rsv = yoyakuRsvs.find(function(r) { return r.rowIdx === rowIdx; });
   var name = rsv ? rsv.customer : '選択中の予約';
   if (!confirm('「' + name + '様」の予約をキャンセルしますか？')) return;
-  gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: 'cancelReservation', userId: userId, rowIdx: rowIdx }) })
+  var cbody = { action: 'cancelReservation', userId: userId, rowIdx: rowIdx, orig: yoyakuOrigOf_(rsv) }; // ⚡PORTALW1221 p5
+  cbody.cid = yoyakuCidFor_(cbody);
+  gasFetch(GAS_URL, { method: 'POST', body: JSON.stringify(cbody) })
     .then(function(r) { return r.json(); })
     .then(function(d) {
-      if (!d.ok) { alert('エラー: ' + (d.error || '')); return; }
+      if (!d.ok) { alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || '')); return; }
       yoyakuCancelEdit();
+      if (d.edge) { yoyakuEdgeLocal_(cbody, d); return; }
+      yoyakuSendCid = null;
       loadYoyaku();
     })
     .catch(function() { alert('通信エラー'); });
@@ -9120,6 +9177,8 @@ function yoyakuSubmitRsv() {
     rowIdx: yoyakuEditRsv ? yoyakuEditRsv.rowIdx : undefined,
     karaoke: yoyakuKaraSend_() /* 🎤KARAOKEOK1217 q9 undefined＝JSON に載らない＝GAS は触らない */
   };
+  if (yoyakuEditRsv) payload.orig = yoyakuOrigOf_(yoyakuEditRsv); // ⚡PORTALW1221 p6
+  payload.cid = yoyakuCidFor_(payload);
   yoyakuSubmitBusy = true;
   var btn = document.getElementById('yrsv-submit-btn');
   if (btn) { btn.style.opacity = '0.5'; btn.style.pointerEvents = 'none'; }
@@ -9129,7 +9188,8 @@ function yoyakuSubmitRsv() {
     .then(function(d) {
       yoyakuSubmitBusy = false;
       if (!d.ok) {
-        if (stat) stat.textContent = '⚠️ ' + (d.error||'エラー');
+        // ⚡PORTALW1221 p7 edge_unknown＝入ったか分からない。同じ中身のまま［送信］を押し直せば同じ cid＝二重に入らない
+        if (stat) stat.textContent = '⚠️ ' + (d.error === 'edge_unknown' && d.message ? d.message : (d.error||'エラー'));
         if (btn) { btn.style.opacity = ''; btn.style.pointerEvents = ''; }
         return;
       }
@@ -9147,6 +9207,8 @@ function yoyakuSubmitRsv() {
       yoyakuEditRsv = null;
       yoyakuSelfSeeded = false;
       yoyakuSubTab = 'list';
+      if (d.edge) { yoyakuEdgeLocal_(payload, d); return; } // ⚡PORTALW1221 p8 GAS を待たずに一覧へ
+      yoyakuSendCid = null;
       loadYoyaku();
     }).catch(function(){
       yoyakuSubmitBusy = false;

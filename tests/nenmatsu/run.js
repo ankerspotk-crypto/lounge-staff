@@ -166,7 +166,7 @@ const sheet = (r) => (r.els['nen-sheet'] || {}).innerHTML || '';
   t.section('つなぎ（静的）');
   t.eq((SRC.match(/homeNenCard_\(\)/g) || []).length, 4, 'カードの枠は 黒服・管理者・キャストのホームの3か所（＋定義）');
   t.eq((SRC.match(/loadNen_\(\);/g) || []).length, 3, '取りに行くのも3か所');
-  t.ok(/var PORTAL_BUILD = '2026-12-21n2'/.test(SRC), 'PORTAL_BUILD');
+  t.ok(/var PORTAL_BUILD = '2026-12-22r1'/.test(SRC), 'PORTAL_BUILD（R1 で年末年始の後に上げた）');
   t.ok(BLOCK.indexOf('GAS_URL') < 0 && BLOCK.indexOf('gasFetch') < 0, 'GAS は呼ばない');
 
   process.exit(t.summary() ? 0 : 1);
