@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-19u'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-21n1'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -744,8 +744,9 @@ function stripKuroData_(d) {
 // 黒服のホーム（あいさつ・未読のお知らせ・次の出勤・12月の特別ボーナス・メニュー4つ）。呼び出し・予約・空席・成績のカードと、その取りに行きは出さない
 function renderKuroHome_() {
   contentTargetId = 'content';
-  setContent(homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeShiftCardHtml_() + homeDecBonusCard() + homeMenu()); // 次の出勤（シフトの情報＝PM 判断 12/4）
+  setContent(homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeShiftCardHtml_() + homeDecBonusCard() + homeNenCard_() + homeMenu()); // 次の出勤（シフトの情報＝PM 判断 12/4）／🎍NENMATSU1221 黒服も答える・一覧を見る
   loadDecBonus_();
+  loadNen_();
 }
 var pendingShifts = {};
 
@@ -2452,10 +2453,12 @@ function renderHome(){
   if (isAdmin && !adminViewAs) {
     setContent(homeGreetHero() + homeDecBonusCard() + homeCallCard() // 🎁 管理者でも役割が黒服社員なら自分の特別報酬（出すかはサーバが決める）
       + '<div class="card" style="text-align:center;color:#b09f74;font-size:13px;line-height:1.7">下のメニューから操作を選べます。<br>キャスト個別の画面は、上のドロップダウンでキャストを選んでください。</div>'
+      + homeNenCard_() // 🎍NENMATSU1221 管理者は一覧を見る（答えるかはサーバ）
       + homeMenu());
     homeWorking = true; applyWorkingGate();
     loadMySeat();
     loadDecBonus_();
+    loadNen_();
     return;
   }
   var me = homeMyName();
@@ -2465,6 +2468,7 @@ function renderHome(){
   // ＝本人が「予約が消えた」と黒服に問い合わせてくる可能性がある点は承知の上での判断。
   var html = homeStaleBadge_() + homeGreetHero() + '<div id="home-notice">' + noticeBanner() + '</div>' + homeShudenCard_() + homeKyuCard() + shiftCard   /* 🚃SHUDEN 終電の札（未登録の在籍・体験だけ・中身は loadShuden_ が埋める） */ // ⚡SWR_HOME：覚えた中身で描いている間だけ札
     + homeDecBonusCard() // 🎁 12月の特別報酬（2026-11-27）：枠だけ（覚えがあれば中身も）。中身は下の loadDecBonus_ が埋める
+    + homeNenCard_() // 🎍NENMATSU1221 年末年始 もしもの出勤（出すかはサーバ＝休職中・体験・派遣は出ない）
     + (onLeave ? '' : homeCallCard()
     // ゴースト在籍は「今日の予約」「空席状況」カードごと出さない（呼び出しカードは残す）
     + (ghost ? '' : '<div class="card">'
@@ -2488,6 +2492,7 @@ function renderHome(){
   loadHomeKyuritsu();   // 📊給率カードを非同期で埋める（初回描画はブロックしない）
   loadDecBonus_();      // 🎁 12月の特別報酬（10分は覚える・使えない答えならカードを出さない）
   loadShuden_();        // 🚃SHUDEN 終電の札（出すかはサーバ＝在籍・体験で未登録のときだけ）
+  loadNen_();           // 🎍NENMATSU1221 年末年始 もしもの出勤（Worker の D1・出すかはサーバ）
   // 休職中は予約/空席/席の非同期描画そのものを走らせない（要素も無い）
   if (onLeave) return;
 
@@ -5198,6 +5203,192 @@ function loadDecBonus_() {
       if (homeCacheCtx_().key !== key) return;
       _decBonus = { key: key, at: Date.now(), ttl: DECBONUS_FAIL_MS, b: decBonusNow_() }; // 通信の失敗＝1分は取り直さない（前に出したカードはそのまま）
     });
+}
+/* 🎍NENMATSU1221 2026-12-21 店舗管理者の依頼：年末年始の休み（12/27〜1/6・店休日）に、もしお客様の予約が入って営業することになったら出勤できるか、だけを集める。
+   ⭐決裁（店舗管理者の選択）：ポータルに専用の画面・答えるのはキャストと黒服（体験・派遣・休職中・退職は外す）・締めなし（いつでも直せる）。結果は管理者と黒服が一覧で見る。
+   ⭐誰が答えるか・誰が一覧を見るか・期間は全部サーバ（portal-edge /portal/nenmatsu・apps/portal/src/nenmatsu.js）。画面は答えの canAnswer / canList / open を見て描くだけ。
+   ⭐保存は Worker の D1 だけ（GAS を通さない・シートに写さない）。Worker につながらない端末はカードを出さない（ほかの画面は止めない）。
+   ⭐二重よけ：［保存する］ごとに印（cid）。届いたか分からない時は同じ中身なら同じ印で押し直す＝サーバが1回にまとめる。
+   ⚠️ホームの答え（homelite）・端末の3日の覚え（HOME_CACHE_VER）には入れない＝別の小さな依頼・答えは10分覚える（通信の失敗は1分）。
+   ⚠️代理閲覧・キャスト表示の間は出さない（トークンは管理者本人＝見ているキャストの答えではない）。
+   ⚠️休みが終わった後は取りに行かない（NEN_STOP_MS）＝出すかどうかはサーバの open（これは呼ぶ回数を減らすだけ）。 */
+var NEN_FRESH_MS = 600000, NEN_FAIL_MS = 60000, NEN_REQ_MS = 20000, NEN_TIMEOUT_MS = 20000;
+var NEN_STOP_MS = Date.parse('2027-01-07T06:00:00+09:00');
+var NEN_LABEL = { ok: '出られる', maybe: '時間しだい', no: '無理' };
+var NEN_ICON = { ok: '○', maybe: '△', no: '×' };
+var NEN_WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+var _nen = null, _nenReq = null, _nenForm = null, _nenList = null, _nenSave = null; // _nenSave = { sig, cid }
+function nenE_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function nenSkip_() { return !!adminViewAs || !!(typeof previewMode !== 'undefined' && previewMode) || Date.now() >= NEN_STOP_MS; }
+function nenNow_() { var key = homeCacheCtx_().key; return (_nen && _nen.key === key) ? _nen.d : null; }
+function nenDay_(dk) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dk || ''));
+  if (!m) return nenE_(dk);
+  return (+m[2]) + '/' + (+m[3]) + '（' + NEN_WEEK[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] + '）';
+}
+// Worker へ（トークンは Authorization）。401＝トークン切れ＝Worker は何もしていない＝取り直して1回だけ
+function nenCall_(path, body, attempt) {
+  return edgeReady_().then(function (ok) {
+    if (!ok || !_edgeTok) return { ok: false, status: 0, error: 'いまこの画面につながりません。少し待ってから開き直してください' };
+    var opts = { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + _edgeTok }, cache: 'no-store' };
+    if (body) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    var ctl = null, timer = null;
+    try { ctl = new AbortController(); opts.signal = ctl.signal; } catch (e) { ctl = null; }
+    var TIMEOUT = { ok: false, status: 0, timeout: true, error: '時間がかかりすぎました。電波のよい所でもう一度押してください' };
+    var late = new Promise(function (res) { timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} res(TIMEOUT); }, NEN_TIMEOUT_MS); });
+    var go = _paRawFetch(EDGE_URL + path, opts).then(function (r) {
+      if (r.status === 401 && !attempt) { clearTimeout(timer); edgeClear_(); return nenCall_(path, body, 1); }
+      return r.json().then(function (j) { j = j || {}; j.status = r.status; return j; }, function () { return { ok: false, status: r.status, error: '返事が読めませんでした。開き直してください' }; });
+    }, function (e) { if (e && e.name === 'AbortError') return TIMEOUT; return { ok: false, status: 0, error: '通信できませんでした。もう一度押してください' }; });
+    return Promise.race([go, late]).then(function (x) { clearTimeout(timer); return x; });
+  }, function () { return { ok: false, status: 0, error: 'いまこの画面につながりません。少し待ってから開き直してください' }; });
+}
+function homeNenCard_() { return nenSkip_() ? '' : '<div id="home-nen">' + nenCardHtml_(nenNow_()) + '</div>'; }
+function nenCount_(d) {
+  var c = { ok: 0, maybe: 0, no: 0, n: 0 }, m = (d && d.mine) || {};
+  (d.days || []).forEach(function (k) { var v = m[k]; if (v && c[v.a] !== undefined) { c[v.a]++; c.n++; } });
+  return c;
+}
+function nenCardHtml_(d) {
+  if (!d || d.open !== true || (d.canAnswer !== true && d.canList !== true)) return '';
+  var h = '<div class="card" style="border:1px solid #8d6f2e;background:#1d170c">'
+    + '<div style="font-size:15px;font-weight:800;color:#f3dc9a">🎍 ' + nenE_(d.title || '年末年始 もしもの出勤') + '</div>'
+    + '<div style="font-size:12px;color:#cbb98a;line-height:1.7;margin:6px 0 10px">' + nenDay_(d.from) + '〜' + nenDay_(d.to) + ' はお休みです。もしお客様の予約が入ってお店を開けることになったら、出勤できるかを教えてください（決まった出勤ではありません）。</div>';
+  if (d.canAnswer === true) {
+    var c = nenCount_(d), all = (d.days || []).length;
+    h += c.n
+      ? '<div style="font-size:12px;color:#efe4cd;margin-bottom:8px">答えた日 ' + c.n + '/' + all + '　○' + c.ok + '　△' + c.maybe + '　×' + c.no + '</div>'
+      : '<div style="font-size:12px;color:#f3dc9a;margin-bottom:8px">まだ答えていません（いつでも直せます）</div>';
+    h += '<button type="button" onclick="nenOpen_()" style="width:100%;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409;font-size:15px;font-weight:800;cursor:pointer">' + (c.n ? '答えを直す' : '答える') + '</button>';
+  }
+  if (d.canList === true) h += '<button type="button" onclick="nenOpenList_()" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid #6e5a33;background:#2a2213;color:#f3dc9a;font-size:14px;font-weight:700;cursor:pointer">みんなの答えを見る（日ごと）</button>';
+  return h + '</div>';
+}
+function paintNen_() { var el = document.getElementById('home-nen'); if (el) el.innerHTML = nenCardHtml_(nenNow_()); }
+function loadNen_(force) {
+  if (nenSkip_() || !userId) return;
+  var key = homeCacheCtx_().key, now = Date.now();
+  if (!force && _nen && _nen.key === key && now - _nen.at >= 0 && now - _nen.at < (_nen.ttl || NEN_FRESH_MS)) { paintNen_(); return; }
+  if (_nenReq && _nenReq.key === key && now - _nenReq.at >= 0 && now - _nenReq.at < NEN_REQ_MS) return;
+  var req = { key: key, at: now }; _nenReq = req;
+  nenCall_('/portal/nenmatsu').then(function (j) {
+    if (_nenReq !== req) return;
+    _nenReq = null;
+    if (homeCacheCtx_().key !== key) return;
+    if (j && j.ok && j.data) _nen = { key: key, at: Date.now(), ttl: NEN_FRESH_MS, d: j.data };
+    else _nen = { key: key, at: Date.now(), ttl: j && j.status === 403 ? NEN_FRESH_MS : NEN_FAIL_MS, d: j && j.status === 403 ? null : nenNow_() }; // 断られた＝出さない／通信の失敗＝前のカードのまま
+    paintNen_();
+  });
+}
+// ---- 答える（下から出る重ね画面）
+function nenOpen_() {
+  var d = nenNow_(); if (!d || d.canAnswer !== true) return;
+  var v = {};
+  (d.days || []).forEach(function (k) { var m = (d.mine || {})[k]; v[k] = { a: m ? m.a : '', note: m ? (m.note || '') : '' }; });
+  _nenForm = { v: v, err: '', msg: '', busy: false };
+  nenRender_();
+}
+function nenClose_() { _nenForm = null; _nenList = null; var el = document.getElementById('nen-sheet'); if (el) el.parentNode.removeChild(el); }
+function nenPick_(k, a) {
+  var f = _nenForm; if (!f || f.busy || !f.v[k]) return;
+  f.v[k].a = f.v[k].a === a ? '' : a; // 同じのをもう一度押す＝未回答に戻す
+  f.err = ''; f.msg = '';
+  nenRender_();
+}
+function nenNote_(k, el) { var f = _nenForm; if (f && f.v[k]) { f.v[k].note = String(el.value || '').slice(0, 40); f.msg = ''; } }
+function nenSheet_(inner) {
+  var el = document.getElementById('nen-sheet');
+  if (!el) { el = document.createElement('div'); el.id = 'nen-sheet'; document.body.appendChild(el); }
+  el.setAttribute('style', 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center');
+  el.innerHTML = '<div onclick="event.stopPropagation()" style="width:100%;max-width:560px;max-height:92vh;overflow-y:auto;-webkit-overflow-scrolling:touch;box-sizing:border-box;background:#0f0c07;border:1px solid #4a3d24;border-bottom:none;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))">' + inner + '</div>';
+}
+function nenRender_() {
+  var d = nenNow_(), f = _nenForm; if (!d || !f) { nenClose_(); return; }
+  var rows = (d.days || []).map(function (k) {
+    var cur = f.v[k] || { a: '', note: '' };
+    var chip = function (a, on) {
+      var col = a === 'ok' ? '#7fd3a0' : a === 'maybe' ? '#e8c26a' : '#e48a8a';
+      return '<button type="button" onclick="nenPick_(\'' + k + '\',\'' + a + '\')" ' + (f.busy ? 'disabled ' : '') + 'style="flex:1;min-width:0;padding:10px 2px;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;'
+        + (on ? 'border:2px solid ' + col + ';background:#2a2213;color:' + col : 'border:1px solid #4a3d24;background:#16130d;color:#9a8f78') + '">' + NEN_ICON[a] + ' ' + NEN_LABEL[a] + '</button>';
+    };
+    return '<div style="padding:10px 0;border-bottom:1px solid #2a2213">'
+      + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:15px;font-weight:800;color:#efe4cd">' + nenDay_(k) + '</span>'
+      + '<span style="margin-left:auto;font-size:11px;color:' + (cur.a ? '#b8a67c' : '#f3dc9a') + '">' + (cur.a ? '' : '未回答') + '</span></div>'
+      + '<div style="display:flex;gap:6px">' + chip('ok', cur.a === 'ok') + chip('maybe', cur.a === 'maybe') + chip('no', cur.a === 'no') + '</div>'
+      + (cur.a === 'maybe' ? '<input type="text" maxlength="40" value="' + nenE_(cur.note) + '" oninput="nenNote_(\'' + k + '\',this)" placeholder="ひとこと（例：21時から・終電まで）" style="width:100%;box-sizing:border-box;margin-top:6px;font-size:16px;padding:8px 10px;border-radius:8px;background:#1d170c;color:#f3dc9a;border:1px solid #6e5a33">' : '')
+      + '</div>';
+  }).join('');
+  nenSheet_('<div style="display:flex;align-items:center;margin-bottom:4px"><div style="font-size:16px;font-weight:800;color:#f2ead9">🎍 ' + nenE_(d.title || '') + '</div>'
+    + '<button type="button" onclick="nenClose_()" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #4a3d24;background:#16130d;color:#cbb98a;font-size:13px;cursor:pointer">閉じる</button></div>'
+    + '<div style="font-size:12px;color:#b8a67c;line-height:1.6;margin-bottom:6px">お休みの日にお客様の予約が入ったら、お店から声をかける目安にします。決まった出勤ではありません。いつでも直せます（同じボタンをもう一度押すと未回答に戻ります）。</div>'
+    + rows
+    + (f.err ? '<div role="alert" style="margin-top:10px;font-size:13px;color:#ffb4a8;background:#2a1208;border-radius:8px;padding:8px 10px">' + nenE_(f.err) + '</div>' : '')
+    + (f.msg ? '<div style="margin-top:10px;font-size:13px;color:#7fd3a0">' + nenE_(f.msg) + '</div>' : '')
+    + '<button type="button" id="nen-save" onclick="nenSaveGo_()" ' + (f.busy ? 'disabled ' : '') + 'style="width:100%;margin-top:12px;padding:13px;border:none;border-radius:10px;background:linear-gradient(135deg,#c9a459,#8d6f2e);color:#1a1409;font-size:16px;font-weight:800;cursor:pointer;' + (f.busy ? 'opacity:.6' : '') + '">' + (f.busy ? '保存中…' : '保存する') + '</button>');
+}
+function nenNewCid_() {
+  var r = '';
+  try { if (window.crypto && crypto.getRandomValues) { var a = new Uint8Array(10); crypto.getRandomValues(a); for (var i = 0; i < a.length; i++) r += ('0' + a[i].toString(16)).slice(-2); } } catch (e) { r = ''; }
+  if (!r) r = Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+  return 'nen' + Date.now().toString(36) + r;
+}
+function nenSaveGo_() {
+  var d = nenNow_(), f = _nenForm; if (!d || !f || f.busy) return;
+  var days = {};
+  (d.days || []).forEach(function (k) {
+    var m = (d.mine || {})[k] || { a: '', note: '' }, v = f.v[k] || { a: '', note: '' };
+    var note = v.a === 'maybe' ? String(v.note || '').trim() : '';
+    if (v.a !== (m.a || '') || (v.a === 'maybe' && note !== String(m.note || ''))) days[k] = { a: v.a, note: note }; // 変えた日だけ送る
+  });
+  if (!Object.keys(days).length) { f.msg = '変わったところはありません'; f.err = ''; nenRender_(); return; }
+  var sig = JSON.stringify(days);
+  if (!_nenSave || _nenSave.sig !== sig) _nenSave = { sig: sig, cid: nenNewCid_() };
+  f.busy = true; f.err = ''; f.msg = ''; nenRender_();
+  var key = homeCacheCtx_().key;
+  nenCall_('/portal/nenmatsu/save', { cid: _nenSave.cid, days: days }).then(function (j) {
+    if (_nenForm !== f) return; // 閉じた
+    f.busy = false;
+    if (!j || !j.ok || !j.data) { f.err = (j && j.error) || '保存できませんでした。もう一度押してください'; nenRender_(); return; }
+    _nenSave = null;
+    _nen = { key: key, at: Date.now(), ttl: NEN_FRESH_MS, d: j.data };
+    paintNen_();
+    nenOpen_(); _nenForm.msg = '保存しました'; nenRender_();
+  });
+}
+// ---- 一覧（管理者と黒服だけ・サーバが断る）
+function nenOpenList_() {
+  var d = nenNow_(); if (!d || d.canList !== true) return;
+  _nenForm = null; _nenList = { busy: true, data: null, err: '' };
+  nenRenderList_();
+  var mine = _nenList;
+  nenCall_('/portal/nenmatsu/list').then(function (j) {
+    if (_nenList !== mine) return;
+    mine.busy = false;
+    if (j && j.ok && j.data) mine.data = j.data; else mine.err = (j && j.error) || '読めませんでした。開き直してください';
+    nenRenderList_();
+  });
+}
+function nenNames_(arr, withNote) {
+  return (arr || []).map(function (p) {
+    return '<span style="display:inline-block;margin:2px 6px 2px 0;font-size:13px;color:#efe4cd">' + nenE_(p.name) + (p.kind === 'kuro' ? '<span style="font-size:10px;color:#8fc1ff">（黒服）</span>' : '')
+      + (withNote && p.note ? '<span style="font-size:11px;color:#e8c26a">「' + nenE_(p.note) + '」</span>' : '') + '</span>';
+  }).join('') || '<span style="font-size:12px;color:#6e6450">—</span>';
+}
+function nenRenderList_() {
+  var L = _nenList; if (!L) return;
+  var head = '<div style="display:flex;align-items:center;margin-bottom:6px"><div style="font-size:16px;font-weight:800;color:#f2ead9">🎍 みんなの答え（日ごと）</div>'
+    + '<button type="button" onclick="nenClose_()" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #4a3d24;background:#16130d;color:#cbb98a;font-size:13px;cursor:pointer">閉じる</button></div>';
+  if (L.busy) { nenSheet_(head + '<div style="text-align:center;color:#94886a;padding:40px 0;font-size:14px">読み込み中...</div>'); return; }
+  if (!L.data) { nenSheet_(head + '<div role="alert" style="font-size:13px;color:#ffb4a8;padding:20px 0">' + nenE_(L.err) + '</div>'); return; }
+  var D = L.data;
+  var line = function (icon, label, col, arr, withNote) {
+    return '<div style="display:flex;gap:8px;align-items:flex-start;margin-top:4px"><span style="flex-shrink:0;width:112px;white-space:nowrap;font-size:12px;font-weight:800;color:' + col + '">' + icon + ' ' + label + ' ' + (arr || []).length + '人</span><div style="flex:1;min-width:0">' + nenNames_(arr, withNote) + '</div></div>';
+  };
+  var days = (D.days || []).map(function (x) {
+    return '<div style="padding:10px 0;border-bottom:1px solid #2a2213"><div style="font-size:15px;font-weight:800;color:#f3dc9a">' + nenDay_(x.day) + '</div>'
+      + line('○', '出られる', '#7fd3a0', x.ok) + line('△', '時間しだい', '#e8c26a', x.maybe, true) + line('×', '無理', '#e48a8a', x.no) + line('・', '未回答', '#9a8f78', x.none) + '</div>';
+  }).join('');
+  nenSheet_(head + '<div style="font-size:12px;color:#b8a67c;line-height:1.6;margin-bottom:4px">答えた人 ' + (D.answered || 0) + '/' + (D.people || 0) + '人（キャストと黒服だけ・体験・派遣・休職中は入れていません）。お休みの日に予約が入ったときに、声をかける相手の目安です。</div>' + days);
 }
 /* 🚃SHUDEN 2026-12-19 ボス号令「終電がわからない場合、個別でポータルサイトから登録させて」：終電の登録。
    ⭐出すか・何を選べるか・保存はサーバ（GAS shuden.js＝tab=shuden／action=shudenSave）。画面は答えを描くだけ。
