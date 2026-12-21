@@ -97,6 +97,9 @@ const Y = { ok: true, name: 'テスト花子', date: D, casts: ['テスト花子
   R({ rowIdx: 12, time: '20:00', customer: '架空客一', table: '2Fボックス1' }),
   R({ rowIdx: 13, time: '20:30', customer: '架空客二', pax: 3, pending: 'edit', pendingCid: 'pwedit0001' }),
   R({ rowIdx: 0, time: '21:00', customer: '架空客三（とても長いお名前の方）', pax: 4, pending: 'add', pendingCid: 'pwadd00001' }),
+  // 12/21 qa①：書き戻しが失敗した予約（取り消しの失敗＝行は残る・追加の失敗＝押せない行）
+  R({ rowIdx: 14, time: '21:30', customer: '架空客四', pax: 2, wbFailed: 'cancel', wbFailedCid: 'pwcanc0001' }),
+  R({ rowIdx: 0, time: '22:00', customer: '架空客五（とても長いお名前の方です）', pax: 5, pending: 'failed', wbFailed: 'add', pendingCid: 'pwfail0001' }),
 ] };
 const open = (sd) => `(function(){ try { dismissOpening(); var op = document.getElementById('opening'); if (op) op.style.display = 'none'; } catch (e) {}
   window.__y = ${JSON.stringify(sd)};
@@ -104,7 +107,9 @@ const open = (sd) => `(function(){ try { dismissOpening(); var op = document.get
   portalData = { name: 'テスト花子', seats: [], reservations: [], vacancy: null };
   yoyakuDate = new Date('${D}T12:00:00+09:00'); yoyakuSubTab = 'list'; window.__calls = []; switchTab('yoyaku'); return 1; })()`;
 const ST = `(function(){ var t = document.getElementById('content') || document.body; var badges = document.querySelectorAll('.yc-pending');
-  return { text: t.innerText, badges: badges.length, calls: window.__calls.slice() }; })()`;
+  var fb = document.querySelectorAll('.yc-failed'), over = 0;
+  Array.prototype.forEach.call(fb, function(b){ var c = b.closest('.yoyaku-card'); if (c && b.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5) over++; });
+  return { text: t.innerText, badges: badges.length, failed: fb.length, failedNotes: document.querySelectorAll('.yc-failed-note').length, over: over, nums: Array.prototype.map.call(document.querySelectorAll('.yoyaku-stat .num'), function(n){ return n.textContent; }).join(','), calls: window.__calls.slice() }; })()`;
 
 try {
   console.log('\n■ 予約の一覧（' + SIDE + '・' + path.basename(HTML) + '）');
@@ -116,10 +121,18 @@ try {
     ok(st.badges === 2, '送信中の札が2つ（追加・変更の行）', String(st.badges));
     const click = await P.ev(`(function(){ var n = 0; Array.prototype.forEach.call(document.querySelectorAll('.yc-pending'), function(b){ var row = b.closest('[onclick]'); if (row) n++; }); return n; })()`);
     ok(click === 0, '送信中の行は押せない（開かない）', String(click));
+    ok(st.failed === 1 && /お店に届きませんでした/.test(st.text), '入らなかった追加に赤い札が1つ', String(st.failed));
+    const fclick = await P.ev(`(function(){ var n = 0; Array.prototype.forEach.call(document.querySelectorAll('.yc-failed'), function(b){ if (b.closest('[onclick]')) n++; }); return n; })()`);
+    ok(fclick === 0, '入らなかった追加の行は押せない', String(fclick));
+    ok(st.failedNotes === 2 && /さっきの取り消しはお店の予約表に入りませんでした/.test(st.text), '失敗の一言が2つ（取り消し・追加）', String(st.failedNotes));
+    ok(st.over === 0, '赤い札がカードからはみ出さない（長いお名前でも）', String(st.over));
+    ok(st.nums === '4,11', '予約の数と人数は入らなかった追加を数えない（4件・11名）', st.nums);
+  } else if (SIDE === 'prev') {
+    ok(true, '直す前の R1 の版（比べの写真だけ）');
   } else {
     ok(st.badges === 0, '前の版：送信中の札は無い（比べの前提）', String(st.badges));
   }
-  if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.ev(open(Y)); await sleep(900); await P.shot(SIDE + '_yoyaku_list_' + sz); }
+  if (SHOTS) for (const sz of Object.keys(SIZES)) { await P.s('Emulation.setDeviceMetricsOverride', SIZES[sz]); await P.ev(open(Y)); await sleep(900); await P.shot(SIDE + '_yoyaku_list_' + sz); if (sz === 'phone') { await P.ev('window.scrollTo(0, document.body.scrollHeight); 1'); await sleep(300); await P.shot(SIDE + '_yoyaku_list_phone_bottom'); } }
   ok(pageErrors.length === 0, '画面の例外なし', pageErrors.join('\n'));
   ok(evErrors.length === 0, '試験の式の例外なし', evErrors.join('\n'));
 } finally {

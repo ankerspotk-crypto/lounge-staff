@@ -7975,11 +7975,17 @@ function yoyakuEdgeLocal_(payload, d) {
   loadYoyaku(true);
 }
 var YOYAKU_PENDING_BADGE = '<span class="yc-pending" style="margin-left:auto;font-size:10px;font-weight:700;color:#9fd3ff;background:#0e1c2a;border:1px solid #2b4a66;border-radius:6px;padding:3px 7px;flex-shrink:0">送信中</span>';
+/* ⚡PORTALW1221 p9 12/21 qa①：書き戻しが何度やっても失敗した（Worker の答えの wbFailed）予約は消さずに赤い印で残す（キャストは「保存しました」を見ている）。
+   追加（pending:'failed'）＝シートに行が無い＝開かない・予約の数と人数に数えない／変更・取り消し＝シートの今の行（本当の状態）のまま・下に一言 */
+var YOYAKU_FAILED_BADGE = '<span class="yc-failed" style="margin-left:auto;font-size:10px;font-weight:700;color:#ffb3b3;background:#2a0e0e;border:1px solid #6a2b2b;border-radius:6px;padding:3px 7px;flex-shrink:0">お店に届きませんでした</span>';
+var YOYAKU_FAILED_TEXT = { add: 'この予約はお店の予約表に入りませんでした。黒服に伝えてください', edit: 'さっきの変更はお店の予約表に入りませんでした（今の中身を出しています）。黒服に伝えてください', cancel: 'さっきの取り消しはお店の予約表に入りませんでした（予約は残っています）。黒服に伝えてください' };
+function yoyakuFailedNote_(r) { var t = r && YOYAKU_FAILED_TEXT[r.wbFailed]; return t ? '<div class="yc-note yc-failed-note" style="color:#ff9a9a">⚠️ ' + t + '</div>' : ''; }
 function renderYoyakuList() {
   var all = yoyakuRsvs.slice().sort(function(a,b){ return (a.time||'').localeCompare(b.time||''); });
-  var pax = all.reduce(function(s,r){ return s+(r.pax||0); }, 0);
+  var counted = all.filter(function(r){ return r.pending !== 'failed'; });
+  var pax = counted.reduce(function(s,r){ return s+(r.pax||0); }, 0);
   var stats = '<div class="yoyaku-stats">'
-    + '<div class="yoyaku-stat"><div class="num" style="color:#e6cf95">'+all.length+'</div><div class="lbl">'+(yoyakuIsToday_() ? '本日の予約' : 'この日の予約')+'</div></div>'
+    + '<div class="yoyaku-stat"><div class="num" style="color:#e6cf95">'+counted.length+'</div><div class="lbl">'+(yoyakuIsToday_() ? '本日の予約' : 'この日の予約')+'</div></div>'
     + '<div class="yoyaku-stat"><div class="num" style="color:#66cc88">'+pax+'</div><div class="lbl">予約人数</div></div>'
     + '</div>';
   if (all.length === 0) return stats + '<div style="text-align:center;color:#94886a;padding:30px 0;font-size:13px">'+(yoyakuIsToday_() ? '本日' : 'この日')+'の予約はありません</div>';
@@ -7987,7 +7993,7 @@ function renderYoyakuList() {
     var tantouBadge = r.tantouCast ? '<span class="yb yb-cast">担当: '+esc(r.tantouCast)+'</span>' : '';
     var yoyakuCastBadge = r.yoyakuCast ? '<span class="yb" style="background:#1a1000;color:#ffcc66;border:1px solid #554400">予約: '+esc(r.yoyakuCast)+'</span>' : '';
     var canEdit = canEditYoyaku() && !r.pending; // ⚡PORTALW1221 p3 送信中の行はまだシートに無い＝開かない
-    var statusBtns = r.pending ? YOYAKU_PENDING_BADGE
+    var statusBtns = r.pending === 'failed' ? YOYAKU_FAILED_BADGE : r.pending ? YOYAKU_PENDING_BADGE
       : r.status === '仮予約'
       ? '<span style="margin-left:auto;font-size:10px;font-weight:700;color:#ffcc66;background:#2a1800;border:1px solid #553300;border-radius:6px;padding:3px 7px;flex-shrink:0">仮予約</span>'
       : (canEdit && !edgeNoRsvStatus_()) // ⚡PM 判断：旗がオンの画面では来店前／来店済／退店済を出さない（新しい軍師だけで扱う）
@@ -8031,6 +8037,7 @@ function renderYoyakuList() {
       + ((r.subCustomers && r.subCustomers.length) ? '<div class="yc-note" style="color:#66cc88">同席: '+r.subCustomers.map(function(s){ return esc(s.name||'')+'様'+(s.tantouCast?'('+esc(s.tantouCast)+')':''); }).join('、')+'</div>' : '')
       + (r.youbou ? '<div class="yc-note">📝 '+esc(r.youbou)+'</div>' : '')
       + (r.regBy && r.regBy !== 'インポート' ? '<div class="yc-note" style="color:#94886a">予約入力: '+esc(r.regBy)+'</div>' : '')
+      + yoyakuFailedNote_(r)
       + (r.pending ? '' : yoyakuWantBtn_(r))
       + '</div>';
   }).join('');

@@ -20,7 +20,7 @@ function fn(name) {
 }
 function line(re) { const m = SRC.match(re); if (!m) throw new Error('行が無い: ' + re); return m[0]; }
 const CODE = [
-  line(/var yoyakuSendCid = null;[^\n]*/), line(/var YOYAKU_ORIG_KEYS = [^\n]*/), line(/var YOYAKU_PENDING_BADGE = [^\n]*/),
+  line(/var yoyakuSendCid = null;[^\n]*/), line(/var YOYAKU_ORIG_KEYS = [^\n]*/), line(/var YOYAKU_PENDING_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_TEXT = [^\n]*/), fn('yoyakuFailedNote_'),
   fn('yoyakuNewCid_'), fn('yoyakuCidFor_'), fn('yoyakuOrigOf_'), fn('yoyakuEdgeLocal_'), fn('loadYoyaku'),
   fn('renderYoyakuList'), fn('yoyakuOpenEdit'), fn('yoyakuCancelReservation'), fn('yoyakuSubmitRsv'), fn('yoyakuDateStr'),
 ].join('\n');
@@ -168,9 +168,27 @@ const CID_RE = /^[A-Za-z0-9_-]{8,64}$/;
     t.eq([log.render, ctx.yoyakuRsvs[0].customer, ctx.yoyakuRsvDate], [1, '新', '2026-12-30'], '一覧を見ている時だけ描き直す・入力の途中の値は消さない');
   }
 
+  t.section('12/21 qa①：書き戻しが失敗した予約（Worker の wbFailed）は消さずに赤い印で残す');
+  {
+    const { ctx } = rig();
+    const R3 = Object.assign({}, ROW2, { rowIdx: 3, time: '22:00', customer: '架空二', pax: 1 });
+    const R4 = Object.assign({}, ROW2, { rowIdx: 4, time: '22:30', customer: '架空四', pax: 3 });
+    ctx.yoyakuRsvs = [Object.assign({}, ROW2, { wbFailed: 'edit' }), Object.assign({}, R3, { wbFailed: 'cancel' }), R4,
+      Object.assign({}, ROW2, { rowIdx: 0, time: '23:00', customer: '架空落', pax: 4, pending: 'failed', wbFailed: 'add', pendingCid: 'F1' })];
+    const html = ctx.renderYoyakuList();
+    const cards = html.split('<div class="yoyaku-card"').slice(1);
+    t.ok(/>3<\/div><div class="lbl">本日の予約/.test(html) && />6<\/div><div class="lbl">予約人数/.test(html), '入らなかった追加は予約の数と人数に数えない（3件・6名）');
+    t.ok(cards[3].indexOf('お店に届きませんでした') > 0 && cards[3].indexOf('送信中') < 0 && cards[3].indexOf('yoyakuOpenEdit') < 0 && cards[3].indexOf('<WANT>') < 0 && cards[3].indexOf('yoyakuSetStatus') < 0, '入らなかった追加＝赤い印・開かない・ボタンなし');
+    t.ok(cards[3].indexOf('この予約はお店の予約表に入りませんでした') > 0, '入らなかった追加の一言');
+    t.ok(cards[0].indexOf('yoyakuOpenEdit(2)') > 0 && cards[0].indexOf('さっきの変更はお店の予約表に入りませんでした') > 0 && cards[0].indexOf('yoyakuSetStatus') > 0, '変更の失敗＝今の行のまま開ける・一言を出す');
+    t.ok(cards[1].indexOf('yoyakuOpenEdit(3)') > 0 && cards[1].indexOf('さっきの取り消しはお店の予約表に入りませんでした') > 0, '取り消しの失敗＝行は残る・一言');
+    t.ok(cards[2].indexOf('入りませんでした') < 0 && cards[2].indexOf('お店に届きませんでした') < 0, '失敗の無い行には何も出さない');
+    t.ok(html.indexOf('ボス') < 0, '画面の文に「ボス」と書かない');
+  }
+
   t.section('静的');
   t.ok(/var PORTAL_BUILD = '2026-12-22r1'/.test(SRC), 'PORTAL_BUILD を上げた');
-  t.eq((SRC.match(/PORTALW1221/g) || []).length, 8, '当て所は8か所');
+  t.eq((SRC.match(/PORTALW1221/g) || []).length, 9, '当て所は9か所（p9＝失敗の印）');
 
   process.exit(t.summary() ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

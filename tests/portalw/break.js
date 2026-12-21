@@ -19,7 +19,11 @@ const B = [
   ['送れても cid を残す', "  yoyakuSendCid = null;\n  yoyakuBookedCache = {}; yoyakuBookedState = {};\n  if (currentTab", "  yoyakuBookedCache = {}; yoyakuBookedState = {};\n  if (currentTab"],
   ['送信中の行を開く', "if (!rsv || rsv.pending || !(rowIdx >= 2)) return;", "if (!rsv) return;"],
   ['分からない時に Worker の文を出さない', "alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || ''));", "alert('エラー: ' + (d.error || ''));"],
-  ['送信中の行に来店のボタン', "var statusBtns = r.pending ? YOYAKU_PENDING_BADGE\n      : r.status", "var statusBtns = r.status"],
+  ['送信中の行に来店のボタン', "var statusBtns = r.pending === 'failed' ? YOYAKU_FAILED_BADGE : r.pending ? YOYAKU_PENDING_BADGE\n      : r.status", "var statusBtns = r.status"],
+  ['入らなかった追加も「送信中」と出す', "var statusBtns = r.pending === 'failed' ? YOYAKU_FAILED_BADGE : r.pending", "var statusBtns = r.pending"],
+  ['失敗の一言を出さない', "      + yoyakuFailedNote_(r)\n", ''],
+  ['入らなかった追加も数える', "var counted = all.filter(function(r){ return r.pending !== 'failed'; });", 'var counted = all;'],
+  ['取り消しの失敗の一言を変更の文で出す', "function yoyakuFailedNote_(r) { var t = r && YOYAKU_FAILED_TEXT[r.wbFailed];", "function yoyakuFailedNote_(r) { var t = r && r.wbFailed && YOYAKU_FAILED_TEXT.edit;"],
   ['手元で変更を直さない', "o.pending = 'edit'; return o;", "return r;"],
 ];
 let bad = 0;
