@@ -2756,7 +2756,7 @@ function loadStatsData(force, cb) {
   var url = GAS_URL + '?action=portal&tab=stats&userId=' + encodeURIComponent(userId);
   if (adminViewAs) url += '&viewAs=' + encodeURIComponent(adminViewAs);
   if (currentMonth) url += '&month=' + encodeURIComponent(currentMonth);
-  gasFetch(url)
+  gasFetch(url, null, 75000)   // 2026-12-24 成績はサーバで約26秒かかる＝既定28秒では切れる（11月分の公開の日）
     .then(function(r){ return r.json(); })
     .then(function(d){
       if (_statsReq !== req) return;              // 後から別の1本が出た＝この答えは使わない
