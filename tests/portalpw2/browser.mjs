@@ -144,6 +144,13 @@ try {
     const s2 = await P.ev(`({ posts: window.__posts, alerts: window.__alerts, btn: document.getElementById('submit-btn').textContent, dis: document.getElementById('submit-btn').disabled })`);
     ok(/通信が不安定/.test(s2.alerts[0] || '') && !s2.dis && /提出する/.test(s2.btn), '確かめられない＝文を出してボタンを戻す', JSON.stringify(s2));
     ok(s2.posts.length === 2 && s2.posts[0].cid === s2.posts[1].cid && s2.posts[0].cid !== sb.cid, '押し直しは同じ cid', JSON.stringify(s2.posts.map((x) => x.cid)));
+    // qa B：受領確認が確かめられないまま → シフトを出した（上） → 受領確認を押し直す＝同じ cid（種類ごとの置き場）
+    await P.ev(`(function(){ window.__posts = []; window.__alerts = []; sendPayrollReceipt('${M}', '銀行振込'); return 1; })()`); await sleep(500);
+    const s2p = await P.ev(`({ posts: window.__posts })`);
+    ok(s2p.posts.length === 1 && s2p.posts[0].cid === st2.posts[0].cid && s2p.posts[0].cid !== s2.posts[0].cid, 'シフトを出した後でも、受領確認の押し直しは同じ cid', JSON.stringify([st2.posts[0].cid, s2p.posts.map((x) => x.cid), s2.posts[0].cid]));
+    await P.ev(`(function(){ shiftSelections = { '1/3': '21:00' }; updateSubmitBar(); window.__posts = []; doSubmit(); return 1; })()`); await sleep(600);
+    const s2s = await P.ev(`({ posts: window.__posts })`);
+    ok(s2s.posts.length === 1 && s2s.posts[0].cid === s2.posts[0].cid, '受領確認を挟んでも、シフトの押し直しは同じ cid', JSON.stringify([s2.posts[0].cid, s2s.posts.map((x) => x.cid)]));
     // GAS へ回った時の答え（今まで）も同じ動き
     await P.ev(`(function(){ shiftSelections = { '1/4': '21:00', '1/5': '20:00' }; updateSubmitBar(); window.__posts = []; pendingShifts = {};
       window.__ans.submitShift = { ok: true, autoApproved: ['1/4'], closedSkipped: ['1/5（店休日）'] }; doSubmit(); return 1; })()`); await sleep(800);

@@ -20,7 +20,7 @@ function fn(name) {
 }
 function line(re) { const m = SRC.match(re); if (!m) throw new Error('行が無い: ' + re); return m[0]; }
 const CODE = [
-  line(/var yoyakuSendCid = null;[^\n]*/), line(/var YOYAKU_ORIG_KEYS = [^\n]*/), line(/var YOYAKU_PENDING_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_TEXT = [^\n]*/), fn('yoyakuFailedNote_'),
+  line(/var yoyakuSendCid = \{\};[^\n]*/), fn('yoyakuCidSlot_'), fn('yoyakuCidDone_'), line(/var YOYAKU_ORIG_KEYS = [^\n]*/), line(/var YOYAKU_PENDING_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_BADGE = [^\n]*/), line(/var YOYAKU_FAILED_TEXT = [^\n]*/), fn('yoyakuFailedNote_'),
   fn('yoyakuNewCid_'), fn('yoyakuCidFor_'), fn('yoyakuOrigOf_'), fn('yoyakuEdgeLocal_'), fn('loadYoyaku'),
   fn('renderYoyakuList'), fn('yoyakuOpenEdit'), fn('yoyakuCancelReservation'), fn('yoyakuSubmitRsv'), fn('yoyakuDateStr'),
 ].join('\n');
@@ -90,7 +90,7 @@ const CID_RE = /^[A-Za-z0-9_-]{8,64}$/;
     t.ok(/tab=yoyaku/.test(log.fetch[1].u) && log.fetch[1].u.indexOf('date=' + D) > 0, '読み直しは同じ日の一覧');
     t.eq(ctx.yoyakuSubTab, 'list', '枠を閉じて一覧へ');
     t.ok(log.render >= 2, '答えの前に一度描く・届いたらもう一度描く');
-    t.eq(ctx.yoyakuSendCid, null, '送れたら cid を捨てる（次の予約は別の cid）');
+    t.eq(ctx.yoyakuSendCid.rsv, undefined, '送れたら cid を捨てる（次の予約は別の cid）');
   }
   {
     const { ctx, log } = rig({ answers: [new Error('net')] });
@@ -147,7 +147,7 @@ const CID_RE = /^[A-Za-z0-9_-]{8,64}$/;
     ctx.yoyakuCancelReservation(2);
     await settle();
     t.eq(log.content.length, 1, 'GAS の答え（d.edge なし）は今までどおり「読み込み中」から読み直す');
-    t.eq(ctx.yoyakuSendCid, null, 'GAS の道でも送れたら cid を捨てる');
+    t.eq(ctx.yoyakuSendCid.rsv, undefined, 'GAS の道でも送れたら cid を捨てる');
   }
 
   t.section('静かな読み直し：入力中・別の日・別のタブなら描かない');
@@ -187,7 +187,7 @@ const CID_RE = /^[A-Za-z0-9_-]{8,64}$/;
   }
 
   t.section('静的');
-  t.ok(/var PORTAL_BUILD = '2026-12-22r1'/.test(SRC), 'PORTAL_BUILD を上げた');
+  t.ok(/var PORTAL_BUILD = '2026-12-(2[2-9]|3[01])/.test(SRC), 'PORTAL_BUILD を上げた');
   t.eq((SRC.match(/PORTALW1221/g) || []).length, 9, '当て所は9か所（p9＝失敗の印）');
 
   process.exit(t.summary() ? 0 : 1);

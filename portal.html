@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-27p2'; /* ⚡PW2 受領確認・シフトの提出を Worker が先に受け付ける（12/27） */ /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-27p3'; /* ⚡PW2 受領確認・シフトの提出を Worker が先に受け付ける（12/27） */ /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -3947,7 +3947,7 @@ function sendPayrollReceipt(month, method) {
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    if (d.ok) { yoyakuSendCid = null; alert('送信しました'); statsAfterWrite_(); loadStatsData(true, renderStats); } // 💰STATS_FRESH：送る前に出た取りかけの1本は待たない（受領の状態が古いまま「未送信」に見えない）
+    if (d.ok) { yoyakuCidDone_(body); alert('送信しました'); statsAfterWrite_(); loadStatsData(true, renderStats); } // 💰STATS_FRESH：送る前に出た取りかけの1本は待たない（受領の状態が古いまま「未送信」に見えない）
     else alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || 'unknown')); // ⚡PW2 入ったか分からない＝同じ中身で押し直せば同じ cid
   })
   .catch(function() { alert('通信エラーが発生しました'); });
@@ -6139,7 +6139,7 @@ function doSubmit() {
   .then(function(r) { return r.json(); })
   .then(function(d) {
     if (d.ok) {
-      yoyakuSendCid = null; // ⚡PW2 受け付けた＝次の提出は新しい cid
+      yoyakuCidDone_(sbody); // ⚡PW2 受け付けた＝次の提出は新しい cid（ほかの種類の cid は残す）
       decBonusForget_(); // 🎁 シフトを出した＝ホームの特別報酬の日数を次に取り直す
       if (typeof tokuForget_ === 'function') tokuForget_();     // 👔 シフトを出した＝黒服の人数を次に暦を描くとき取り直す
       if (typeof tobanCanForget_ === 'function') tobanCanForget_(); // 🕘 出した「できる」を次に暦を描くとき取り直す
@@ -7947,7 +7947,15 @@ function yoyakuToday() { yoyakuDate = new Date(); loadYoyaku(); }
    ・Worker が積めない形（仮予約・同席・退店予定時刻・日付の移動・要望の変更・出禁の印など）は、今までどおり GAS へ回る＝画面は何も変えなくてよい。
    ・d.edge のとき：枠を閉じて一覧に「送信中」で出し、裏で静かに読み直す。送信中の行は直せない（シートの行がまだ無い）。
    ⛔cid・orig は GAS へ回っても害が無い（GAS は読まない欄）。 */
-var yoyakuSendCid = null; // { sig, cid }
+/* ⚡PW2 qa B（12/27）：cid の置き場は種類ごと（予約＝追加・変更・取り消し／給与の受領確認／シフトの提出）。
+   1つの入れ物だと「受領確認が届いたか分からない → シフトを出す → 受領確認を押し直す」で別の cid になり、二重に届き得る。
+   ⭐種類の中では今までどおり＝同じ中身なら同じ cid・中身を変えたら作り直す・受け付けたらその種類だけ空にする */
+var yoyakuSendCid = {}; // { 種類: { sig, cid } }
+function yoyakuCidSlot_(payload) {
+  var a = payload && payload.action;
+  return a === 'sendPayrollReceipt' ? 'pay' : a === 'submitShift' ? 'shift' : 'rsv';
+}
+function yoyakuCidDone_(payload) { delete yoyakuSendCid[yoyakuCidSlot_(payload)]; }
 function yoyakuNewCid_() {
   var r = '';
   try { if (window.crypto && crypto.getRandomValues) { var a = new Uint8Array(12); crypto.getRandomValues(a); for (var i = 0; i < a.length; i++) r += ('0' + a[i].toString(16)).slice(-2); } } catch (e) { r = ''; }
@@ -7956,8 +7964,9 @@ function yoyakuNewCid_() {
 }
 function yoyakuCidFor_(payload) {
   var sig = JSON.stringify(payload, function(k, v) { return k === 'userId' || k === 'cid' ? undefined : v; });
-  if (!yoyakuSendCid || yoyakuSendCid.sig !== sig) yoyakuSendCid = { sig: sig, cid: yoyakuNewCid_() };
-  return yoyakuSendCid.cid;
+  var slot = yoyakuCidSlot_(payload), cur = yoyakuSendCid[slot];
+  if (!cur || cur.sig !== sig) cur = yoyakuSendCid[slot] = { sig: sig, cid: yoyakuNewCid_() };
+  return cur.cid;
 }
 var YOYAKU_ORIG_KEYS = ['rowIdx', 'date', 'time', 'checkTime', 'customer', 'memberId', 'pax', 'table', 'tantouCast', 'yoyakuCast', 'dohanCast', 'youbou', 'status', 'subCustomers', 'aggMode', 'karaoke'];
 function yoyakuOrigOf_(r) { var o = {}; if (!r) return undefined; YOYAKU_ORIG_KEYS.forEach(function(k) { if (r[k] !== undefined) o[k] = r[k]; }); return o; }
@@ -7977,7 +7986,7 @@ function yoyakuEdgeLocal_(payload, d) {
   } else if (payload.action === 'cancelReservation') {
     yoyakuRsvs = yoyakuRsvs.filter(function(r) { return r.rowIdx !== payload.rowIdx; });
   }
-  yoyakuSendCid = null;
+  yoyakuCidDone_(payload);
   yoyakuBookedCache = {}; yoyakuBookedState = {};
   if (currentTab === 'yoyaku') renderYoyaku();
   loadYoyaku(true);
@@ -9021,7 +9030,7 @@ function yoyakuCancelReservation(rowIdx) {
       if (!d.ok) { alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || '')); return; }
       yoyakuCancelEdit();
       if (d.edge) { yoyakuEdgeLocal_(cbody, d); return; }
-      yoyakuSendCid = null;
+      yoyakuCidDone_(cbody);
       loadYoyaku();
     })
     .catch(function() { alert('通信エラー'); });
@@ -9223,7 +9232,7 @@ function yoyakuSubmitRsv() {
       yoyakuSelfSeeded = false;
       yoyakuSubTab = 'list';
       if (d.edge) { yoyakuEdgeLocal_(payload, d); return; } // ⚡PORTALW1221 p8 GAS を待たずに一覧へ
-      yoyakuSendCid = null;
+      yoyakuCidDone_(payload);
       loadYoyaku();
     }).catch(function(){
       yoyakuSubmitBusy = false;
