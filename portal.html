@@ -678,7 +678,7 @@ header h1 .wm-sub{ font-size:11px; letter-spacing:.42em; color:#a98f57; padding-
 <script>
 var LIFF_ID = '2010376677-EDF5MZuq';
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxG4IdWtMdU-81wfQUvTg6nYqKboK9wWB-XcfFYI8w0KRUrSpZmwJyb9jBYuMUP5K1q4g/exec'; /* 本番backend（匿名可・test/prod共用）。フルスタック検証で一時テストbackendを使う時だけ差し替える */
-var PORTAL_BUILD = '2026-12-22r1'; /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
+var PORTAL_BUILD = '2026-12-27p2'; /* ⚡PW2 受領確認・シフトの提出を Worker が先に受け付ける（12/27） */ /* 📲INVITE 新人のポータル招待（12/19）／🚃SHUDEN 終電の登録（12/19）／🧳WASURE v1 忘れ物の掲示板（12/11）／👋AISATSU p6 ⚠️デプロイのたびに手で更新。端末のキャッシュ版照合用（ホーム最下部フッターに表示）
    ⛔2026-09-28＝**中身を2回直したのに据え置かれていた**（HOME_CACHE_VER v2／予約管理の理由表示）。
      ⭐版は「いつ出したか」の記録であって「何が入っているか」の証拠ではない。⛔どちらの向きにも使うな
      （版で改修の有無を判定するな／中身を変えたのに版を据え置くな）。
@@ -3937,14 +3937,18 @@ function sendPayrollReceipt(month, method) {
 
   if (!confirm(method + 'で給与受領確認をLINEに送信します。よろしいですか？')) return;
 
+  /* ⚡PW2 2026-12-27 ポータル最速化 第2弾：Worker が軍師（D1）へ先に積んですぐ答える（d.edge）。お店の『給与受領一覧』と管理者への知らせは後から書き戻しで（GAS が今までどおり）。
+     cid＝1回の送信の印（同じ月・同じ受け取り方で押し直したら同じ cid＝二重に届かない・予約の yoyakuCidFor_ と同じ作り）。届くまで受領確認状況は「送信済み（反映中）」（Worker が重ねる） */
+  var body = { action: 'sendPayrollReceipt', userId: userId, month: month, targetName: portalData.viewAs || portalData.name, amount: amount, method: method };
+  body.cid = yoyakuCidFor_(body);
   gasFetch(GAS_URL, {
     method: 'POST',
-    body: JSON.stringify({ action: 'sendPayrollReceipt', userId: userId, month: month, targetName: portalData.viewAs || portalData.name, amount: amount, method: method })
+    body: JSON.stringify(body)
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    if (d.ok) { alert('送信しました'); statsAfterWrite_(); loadStatsData(true, renderStats); } // 💰STATS_FRESH：送る前に出た取りかけの1本は待たない（受領の状態が古いまま「未送信」に見えない）
-    else alert('エラー: ' + (d.error || 'unknown'));
+    if (d.ok) { yoyakuSendCid = null; alert('送信しました'); statsAfterWrite_(); loadStatsData(true, renderStats); } // 💰STATS_FRESH：送る前に出た取りかけの1本は待たない（受領の状態が古いまま「未送信」に見えない）
+    else alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || 'unknown')); // ⚡PW2 入ったか分からない＝同じ中身で押し直せば同じ cid
   })
   .catch(function() { alert('通信エラーが発生しました'); });
 }
@@ -6125,13 +6129,17 @@ function doSubmit() {
     shifts.push(one);
   });
 
+  // ⚡PW2 2026-12-27 第2弾：Worker が先に積んですぐ答える（d.edge）＝自動承認・店休日はまだ分からない＝出した日は全部「承認待ち」で出し、ホームを読み直したときに本当の状態へ（PM 決定 Q1）。cid は予約と同じ作り
+  var sbody = { action: 'submitShift', userId: userId, targetName: (portalData && (portalData.viewAs || portalData.name)) || '', shifts: shifts };
+  sbody.cid = yoyakuCidFor_(sbody);
   gasFetch(GAS_URL, {
     method: 'POST',
-    body: JSON.stringify({ action: 'submitShift', userId: userId, targetName: (portalData && (portalData.viewAs || portalData.name)) || '', shifts: shifts })
+    body: JSON.stringify(sbody)
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
     if (d.ok) {
+      yoyakuSendCid = null; // ⚡PW2 受け付けた＝次の提出は新しい cid
       decBonusForget_(); // 🎁 シフトを出した＝ホームの特別報酬の日数を次に取り直す
       if (typeof tokuForget_ === 'function') tokuForget_();     // 👔 シフトを出した＝黒服の人数を次に暦を描くとき取り直す
       if (typeof tobanCanForget_ === 'function') tobanCanForget_(); // 🕘 出した「できる」を次に暦を描くとき取り直す
@@ -6163,7 +6171,7 @@ function doSubmit() {
         btn.disabled = true;
       }, 2000);
     } else {
-      alert('エラー: ' + (d.error || '不明'));
+      alert(d.error === 'edge_unknown' && d.message ? d.message : 'エラー: ' + (d.error || '不明')); // ⚡PW2 入ったか分からない＝同じ選び方のまま押し直せば同じ cid
       btn.disabled = false;
       btn.textContent = 'シフトを提出する';
     }
